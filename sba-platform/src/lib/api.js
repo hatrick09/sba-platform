@@ -1,0 +1,126 @@
+import { supabase } from "./supabaseClient";
+
+/* ---------------- Schools ---------------- */
+
+export async function fetchSchool(schoolId) {
+  const { data, error } = await supabase.from("schools").select("*").eq("id", schoolId).single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateSchool(schoolId, patch) {
+  const { data, error } = await supabase.from("schools").update(patch).eq("id", schoolId).select().single();
+  if (error) throw error;
+  return data;
+}
+
+/* ---------------- Students ---------------- */
+
+export async function fetchStudents(schoolId) {
+  const { data, error } = await supabase.from("students").select("*").eq("school_id", schoolId).order("name");
+  if (error) throw error;
+  return data;
+}
+
+export async function addStudent(row) {
+  const { data, error } = await supabase.from("students").insert(row).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateStudent(id, patch) {
+  const { data, error } = await supabase.from("students").update(patch).eq("id", id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteStudent(id) {
+  const { error } = await supabase.from("students").delete().eq("id", id);
+  if (error) throw error;
+}
+
+/* ---------------- Score records ---------------- */
+
+export async function fetchRecords(schoolId, academicYear, term) {
+  const { data, error } = await supabase
+    .from("score_records")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("academic_year", academicYear)
+    .eq("term", term);
+  if (error) throw error;
+  return data;
+}
+
+export async function upsertRecord(row) {
+  const { data, error } = await supabase
+    .from("score_records")
+    .upsert(row, { onConflict: "student_id,academic_year,term" })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+/* ---------------- Teachers & class assignments ---------------- */
+
+export async function fetchTeachers(schoolId) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("role", "teacher")
+    .order("full_name");
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchTeacherClasses(schoolId) {
+  const { data, error } = await supabase.from("teacher_classes").select("*").eq("school_id", schoolId);
+  if (error) throw error;
+  return data;
+}
+
+export async function assignClass(teacherId, schoolId, classId) {
+  const { error } = await supabase.from("teacher_classes").insert({ teacher_id: teacherId, school_id: schoolId, class_id: classId });
+  if (error) throw error;
+}
+
+export async function unassignClass(id) {
+  const { error } = await supabase.from("teacher_classes").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function fetchAdmins(schoolId) {
+  const { data, error } = await supabase.from("profiles").select("*").eq("school_id", schoolId).eq("role", "admin");
+  if (error) throw error;
+  return data;
+}
+
+export async function setTeacherActive(teacherId, active) {
+  const { error } = await supabase.from("profiles").update({ active }).eq("id", teacherId);
+  if (error) throw error;
+}
+
+export async function updateOwnSignature(profileId, signatureUrl) {
+  const { data, error } = await supabase.from("profiles").update({ signature_url: signatureUrl }).eq("id", profileId).select().single();
+  if (error) throw error;
+  return data;
+}
+
+/* ---------------- Image uploads ---------------- */
+
+export async function uploadImage(bucket, path, file) {
+  const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file, {
+    upsert: true,
+    cacheControl: "3600",
+  });
+  if (uploadError) throw uploadError;
+  const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export function fileExt(file) {
+  const parts = file.name.split(".");
+  return parts.length > 1 ? parts.pop().toLowerCase() : "jpg";
+}
