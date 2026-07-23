@@ -15,6 +15,7 @@ import {
   UserCog,
   ImagePlus,
   PenTool,
+  Mail,
 } from "lucide-react";
 import { useAuth } from "./context/AuthContext";
 import AuthScreens from "./components/AuthScreens";
@@ -36,12 +37,13 @@ import {
   getAutoRemarks,
 } from "./lib/constants";
 import * as api from "./lib/api";
+import { buildReportEmailHtml } from "./lib/reportEmailTemplate";
 
 export default function App() {
   const { session, profile, school, loading, profileError, signOut, refreshSchool, reloadProfile } = useAuth();
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-500">Loading…</div>;
+    return <BrandedLoader message="Loading…" />;
   }
   if (!session) {
     return <AuthScreens />;
@@ -54,20 +56,64 @@ export default function App() {
     );
   }
   if (!profile || !school) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-stone-50 text-stone-500 text-sm gap-3 p-6 text-center">
-        <p>Finishing setting up your account…</p>
-        <button onClick={reloadProfile} className="text-emerald-700 underline">
-          Try again
-        </button>
-        <button onClick={signOut} className="text-stone-400 underline">
-          Sign out
-        </button>
-      </div>
-    );
+    return <ProfileSyncScreen reloadProfile={reloadProfile} signOut={signOut} />;
   }
 
   return <Dashboard profile={profile} school={school} signOut={signOut} refreshSchool={refreshSchool} reloadProfile={reloadProfile} />;
+}
+
+function BrandedLoader({ message }) {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-stone-50 gap-4">
+      <div className="relative h-16 w-16">
+        <div className="absolute inset-0 rounded-full border-4 border-emerald-100"></div>
+        <div className="absolute inset-0 rounded-full border-4 border-emerald-700 border-t-transparent animate-spin"></div>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <School size={22} className="text-emerald-800" />
+        </div>
+      </div>
+      <p className="text-stone-500 text-sm">{message}</p>
+    </div>
+  );
+}
+
+function ProfileSyncScreen({ reloadProfile, signOut }) {
+  const [showHelp, setShowHelp] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setShowHelp(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-stone-50 gap-4 p-6 text-center">
+      <div className="relative h-16 w-16">
+        <div className="absolute inset-0 rounded-full border-4 border-amber-100"></div>
+        <div className="absolute inset-0 rounded-full border-4 border-amber-400 border-t-transparent animate-spin"></div>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <School size={22} className="text-emerald-800" />
+        </div>
+      </div>
+      <p className="text-stone-500 text-sm">Setting up your account…</p>
+      {showHelp && (
+        <div className="flex flex-col items-center gap-2 mt-2">
+          <p className="text-xs text-stone-400">Taking longer than expected.</p>
+          <div className="flex gap-3">
+            <button onClick={reloadProfile} className="text-xs px-3 py-1.5 rounded-full bg-emerald-800 text-white hover:bg-emerald-900">
+              Try again
+            </button>
+            <button onClick={signOut} className="text-xs px-3 py-1.5 rounded-full border border-stone-300 text-stone-500 hover:bg-stone-100">
+              Sign out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Footer() {
+  return <footer className="text-center text-xs text-stone-400 py-5">© {new Date().getFullYear()} Kwaku Hatrick™. All rights reserved.</footer>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -179,6 +225,10 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
         {activeTab === "reports" && <ReportsTab school={school} classes={availableClasses} />}
         {activeTab === "signature" && <SignatureTab profile={profile} reloadProfile={reloadProfile} showToast={showToast} />}
       </main>
+
+      <div className="no-print">
+        <Footer />
+      </div>
 
       {toast && (
         <div className="no-print fixed bottom-4 right-4 bg-emerald-800 text-white px-4 py-2 rounded-md shadow-lg flex items-center gap-2 text-sm">
@@ -665,7 +715,7 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterClass, setFilterClass] = useState("all");
-  const [form, setForm] = useState({ name: "", gender: "M", dob: "", admissionNo: "", classId: classes[0]?.id || "" });
+  const [form, setForm] = useState({ name: "", gender: "M", dob: "", admissionNo: "", classId: classes[0]?.id || "", guardianEmail: "" });
   const [editingId, setEditingId] = useState(null);
   const [uploadingPhotoFor, setUploadingPhotoFor] = useState(null);
 
@@ -683,7 +733,7 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
   const visibleStudents = students.filter((s) => classes.some((c) => c.id === s.class_id));
   const filtered = filterClass === "all" ? visibleStudents : visibleStudents.filter((s) => s.class_id === filterClass);
 
-  const resetForm = () => setForm({ name: "", gender: "M", dob: "", admissionNo: "", classId: classes[0]?.id || "" });
+  const resetForm = () => setForm({ name: "", gender: "M", dob: "", admissionNo: "", classId: classes[0]?.id || "", guardianEmail: "" });
 
   const submit = async (e) => {
     e.preventDefault();
@@ -696,6 +746,7 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
           dob: form.dob || null,
           admission_no: form.admissionNo,
           class_id: form.classId,
+          guardian_email: form.guardianEmail || null,
         });
         showToast("Student updated");
         setEditingId(null);
@@ -707,6 +758,7 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
           dob: form.dob || null,
           admission_no: form.admissionNo,
           class_id: form.classId,
+          guardian_email: form.guardianEmail || null,
         });
         showToast("Student added");
       }
@@ -719,7 +771,7 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
 
   const edit = (s) => {
     setEditingId(s.id);
-    setForm({ name: s.name, gender: s.gender, dob: s.dob || "", admissionNo: s.admission_no || "", classId: s.class_id });
+    setForm({ name: s.name, gender: s.gender, dob: s.dob || "", admissionNo: s.admission_no || "", classId: s.class_id, guardianEmail: s.guardian_email || "" });
   };
 
   const remove = async (id) => {
@@ -780,6 +832,16 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
               ))}
             </select>
           </Field>
+          <Field label="Guardian email (optional)">
+            <input
+              type="email"
+              className="input"
+              value={form.guardianEmail}
+              onChange={(e) => setForm((f) => ({ ...f, guardianEmail: e.target.value }))}
+              placeholder="parent@example.com"
+            />
+          </Field>
+          <p className="text-xs text-stone-500 -mt-2">If left blank, this student's report card is printed instead of emailed.</p>
           <div className="flex gap-2">
             <button type="submit" className="btn-primary flex-1">
               {editingId ? "Save changes" : "Add student"}
@@ -824,13 +886,14 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
                   <th className="py-2 pr-2">Class</th>
                   <th className="py-2 pr-2">Gender</th>
                   <th className="py-2 pr-2">Admission No.</th>
+                  <th className="py-2 pr-2">Guardian Email</th>
                   <th className="py-2 pr-2"></th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-stone-400">
+                    <td colSpan={7} className="py-6 text-center text-stone-400">
                       No students yet. Add one on the left.
                     </td>
                   </tr>
@@ -853,6 +916,13 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
                     <td className="py-2 pr-2">{classes.find((c) => c.id === s.class_id)?.name || s.class_id}</td>
                     <td className="py-2 pr-2">{s.gender}</td>
                     <td className="py-2 pr-2">{s.admission_no || "—"}</td>
+                    <td className="py-2 pr-2">
+                      {s.guardian_email ? (
+                        <span className="text-emerald-700 text-xs">{s.guardian_email}</span>
+                      ) : (
+                        <span className="text-stone-400 text-xs">none — will print</span>
+                      )}
+                    </td>
                     <td className="py-2 pr-2 text-right whitespace-nowrap">
                       <button onClick={() => edit(s)} className="text-emerald-700 hover:underline text-xs mr-3">
                         Edit
@@ -1270,6 +1340,46 @@ function ReportsTab({ school, classes }) {
   };
   const previewList = classData.filter((p) => selected.includes(p.student.id));
 
+  const withEmail = classData.filter((p) => p.student.guardian_email);
+  const withoutEmail = classData.filter((p) => !p.student.guardian_email);
+
+  const printMissingEmail = () => {
+    setSelected(withoutEmail.map((p) => p.student.id));
+    setPreviewOpen(true);
+  };
+
+  const [emailRun, setEmailRun] = useState(null); // { total, results: [{name, status, error}] } | null
+
+  const emailAllWithGuardianEmail = async () => {
+    if (withEmail.length === 0) return;
+    if (!confirm(`Email ${withEmail.length} report card(s) to guardians now?`)) return;
+    setEmailRun({ total: withEmail.length, results: [] });
+    for (const p of withEmail) {
+      try {
+        const html = buildReportEmailHtml({
+          school,
+          data: p,
+          term,
+          year,
+          totalStudents: classData.length,
+          classTeacherName: classTeacherProfile?.full_name,
+          headTeacherName: headTeacherProfile?.full_name,
+        });
+        await api.sendReportEmail({
+          to: p.student.guardian_email,
+          subject: `${p.student.name}'s ${term} Report Card — ${school.name}`,
+          html,
+        });
+        setEmailRun((prev) => ({ ...prev, results: [...prev.results, { name: p.student.name, status: "sent" }] }));
+      } catch (err) {
+        setEmailRun((prev) => ({ ...prev, results: [...prev.results, { name: p.student.name, status: "failed", error: err.message }] }));
+      }
+      // small delay to stay comfortably under provider rate limits
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  };
+
+
   return (
     <div className="space-y-4">
       <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
@@ -1315,7 +1425,21 @@ function ReportsTab({ school, classes }) {
               <h2 className="font-semibold text-stone-800">
                 {classes.find((c) => c.id === classId)?.name} — {classData.length} students
               </h2>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  onClick={emailAllWithGuardianEmail}
+                  disabled={withEmail.length === 0}
+                  className="btn-primary flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Mail size={16} /> Email report cards ({withEmail.length})
+                </button>
+                <button
+                  onClick={printMissingEmail}
+                  disabled={withoutEmail.length === 0}
+                  className="btn-secondary flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Printer size={16} /> Print those without email ({withoutEmail.length})
+                </button>
                 <button
                   onClick={printWholeClass}
                   disabled={classData.length === 0}
@@ -1426,6 +1550,43 @@ function ReportsTab({ school, classes }) {
                   />
                 ))}
               </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {emailRun &&
+        createPortal(
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-lg w-full max-w-md p-4 md:p-5">
+              <h3 className="font-semibold text-stone-800 mb-1">
+                {emailRun.results.length < emailRun.total ? "Sending report cards…" : "Done"}
+              </h3>
+              <p className="text-xs text-stone-500 mb-3">
+                {emailRun.results.length} of {emailRun.total} processed
+              </p>
+              <div className="max-h-64 overflow-y-auto border border-stone-200 rounded-md divide-y divide-stone-100 mb-4">
+                {emailRun.results.map((r, i) => (
+                  <div key={i} className="flex items-center justify-between px-3 py-1.5 text-sm">
+                    <span>{r.name}</span>
+                    {r.status === "sent" ? (
+                      <span className="text-emerald-700 text-xs flex items-center gap-1">
+                        <CheckCircle2 size={13} /> Sent
+                      </span>
+                    ) : (
+                      <span className="text-red-600 text-xs" title={r.error}>
+                        Failed
+                      </span>
+                    )}
+                  </div>
+                ))}
+                {emailRun.results.length === 0 && <p className="px-3 py-2 text-xs text-stone-400">Starting…</p>}
+              </div>
+              {emailRun.results.length >= emailRun.total && (
+                <button onClick={() => setEmailRun(null)} className="btn-primary w-full">
+                  Close
+                </button>
+              )}
             </div>
           </div>,
           document.body

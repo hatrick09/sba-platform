@@ -124,3 +124,14 @@ export function fileExt(file) {
   const parts = file.name.split(".");
   return parts.length > 1 ? parts.pop().toLowerCase() : "jpg";
 }
+
+/* ---------------- Email ---------------- */
+
+export async function sendReportEmail({ to, subject, html }) {
+  const { data, error } = await supabase.functions.invoke("send-report-email", {
+    body: { to, subject, html },
+  });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}

@@ -8,23 +8,26 @@ export default function AuthScreens() {
   const [mode, setMode] = useState("landing"); // landing | schoolSignup | teacherSignup | login
 
   return (
-    <div className="min-h-screen bg-stone-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-6">
-          <div className="h-14 w-14 rounded-full bg-amber-400 flex items-center justify-center text-emerald-950 mx-auto mb-3">
-            <School size={26} />
+    <div className="min-h-screen bg-stone-100 flex flex-col">
+      <div className="flex-1 flex items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <div className="text-center mb-6">
+            <div className="h-14 w-14 rounded-full bg-amber-400 flex items-center justify-center text-emerald-950 mx-auto mb-3">
+              <School size={26} />
+            </div>
+            <h1 className="text-xl font-bold text-emerald-900">School-Based Assessment Platform</h1>
+            <p className="text-sm text-stone-500">KG to JHS report cards, built for Ghanaian schools</p>
           </div>
-          <h1 className="text-xl font-bold text-emerald-900">School-Based Assessment Platform</h1>
-          <p className="text-sm text-stone-500">KG to JHS report cards, built for Ghanaian schools</p>
-        </div>
 
-        <div className="bg-white rounded-lg border border-stone-200 p-5">
-          {mode === "landing" && <Landing onSelect={setMode} />}
-          {mode === "schoolSignup" && <SchoolSignup onBack={() => setMode("landing")} />}
-          {mode === "teacherSignup" && <TeacherSignup onBack={() => setMode("landing")} />}
-          {mode === "login" && <Login onBack={() => setMode("landing")} />}
+          <div className="bg-white rounded-lg border border-stone-200 p-5">
+            {mode === "landing" && <Landing onSelect={setMode} />}
+            {mode === "schoolSignup" && <SchoolSignup onBack={() => setMode("landing")} />}
+            {mode === "teacherSignup" && <TeacherSignup onBack={() => setMode("landing")} />}
+            {mode === "login" && <Login onBack={() => setMode("landing")} />}
+          </div>
         </div>
       </div>
+      <footer className="text-center text-xs text-stone-400 py-5">© {new Date().getFullYear()} Kwaku Hatrick™. All rights reserved.</footer>
     </div>
   );
 }
