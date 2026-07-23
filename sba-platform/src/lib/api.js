@@ -82,13 +82,37 @@ export async function fetchTeacherClasses(schoolId) {
 }
 
 export async function assignClass(teacherId, schoolId, classId) {
-  const { error } = await supabase.from("teacher_classes").insert({ teacher_id: teacherId, school_id: schoolId, class_id: classId });
+  const { data, error } = await supabase.from("teacher_classes").insert({ teacher_id: teacherId, school_id: schoolId, class_id: classId }).select().single();
   if (error) throw error;
+  return data;
 }
 
 export async function unassignClass(id) {
   const { error } = await supabase.from("teacher_classes").delete().eq("id", id);
   if (error) throw error;
+}
+
+export async function updateTeacherClassAssignment(id, patch) {
+  const { data, error } = await supabase.from("teacher_classes").update(patch).eq("id", id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+// Only one teacher can be "class teacher" for a given class. Clears any
+// existing holder first, then (optionally) sets the new one, so the
+// database's one-class-teacher-per-class constraint is never violated.
+export async function setClassTeacher(schoolId, classId, assignmentId) {
+  const { error: clearError } = await supabase
+    .from("teacher_classes")
+    .update({ is_class_teacher: false })
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("is_class_teacher", true);
+  if (clearError) throw clearError;
+  if (assignmentId) {
+    const { error } = await supabase.from("teacher_classes").update({ is_class_teacher: true }).eq("id", assignmentId);
+    if (error) throw error;
+  }
 }
 
 export async function fetchAdmins(schoolId) {

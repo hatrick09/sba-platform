@@ -1,65 +1,179 @@
 import React, { useState } from "react";
-import { School, Users, LogIn, ArrowLeft } from "lucide-react";
+import { School, Users, LogIn, ArrowLeft, ClipboardList, Printer, Mail, PenTool, PlayCircle } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { generateUniqueSchoolCode } from "../lib/schoolCode";
 import { DEFAULT_SUBJECTS, DEFAULT_GRADE_BANDS } from "../lib/constants";
 
+// Once you have a demo video, paste its YouTube embed URL here, e.g.
+// "https://www.youtube.com/embed/VIDEO_ID" — leave blank to show a
+// "coming soon" placeholder instead.
+const DEMO_VIDEO_URL = "";
+
 export default function AuthScreens() {
   const [mode, setMode] = useState("landing"); // landing | schoolSignup | teacherSignup | login
+
+  if (mode === "landing") {
+    return <Homepage onSelect={setMode} />;
+  }
 
   return (
     <div className="min-h-screen bg-stone-100 flex flex-col">
       <div className="flex-1 flex items-center justify-center p-4">
         <div className="w-full max-w-md">
           <div className="text-center mb-6">
-            <div className="h-14 w-14 rounded-full bg-amber-400 flex items-center justify-center text-emerald-950 mx-auto mb-3">
-              <School size={26} />
-            </div>
+            <button onClick={() => setMode("landing")} className="inline-block">
+              <div className="h-14 w-14 rounded-full bg-amber-400 flex items-center justify-center text-emerald-950 mx-auto mb-3">
+                <School size={26} />
+              </div>
+            </button>
             <h1 className="text-xl font-bold text-emerald-900">School-Based Assessment Platform</h1>
             <p className="text-sm text-stone-500">KG to JHS report cards, built for Ghanaian schools</p>
           </div>
 
           <div className="bg-white rounded-lg border border-stone-200 p-5">
-            {mode === "landing" && <Landing onSelect={setMode} />}
             {mode === "schoolSignup" && <SchoolSignup onBack={() => setMode("landing")} />}
             {mode === "teacherSignup" && <TeacherSignup onBack={() => setMode("landing")} />}
             {mode === "login" && <Login onBack={() => setMode("landing")} />}
           </div>
         </div>
       </div>
-      <footer className="text-center text-xs text-stone-400 py-5">© {new Date().getFullYear()} Kwaku Hatrick™. All rights reserved.</footer>
+      <Footer />
     </div>
   );
 }
 
-function Landing({ onSelect }) {
+function Footer() {
+  return <footer className="text-center text-xs text-stone-400 py-5">© {new Date().getFullYear()} Kwaku Hatrick™. All rights reserved.</footer>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Homepage                                                             */
+/* ------------------------------------------------------------------ */
+
+function Homepage({ onSelect }) {
   return (
-    <div className="space-y-3">
-      <button onClick={() => onSelect("schoolSignup")} className="w-full flex items-center gap-3 border border-stone-300 rounded-md p-3 hover:border-emerald-500 hover:bg-emerald-50 text-left">
-        <School className="text-emerald-700" size={20} />
-        <div>
-          <div className="font-medium text-stone-800 text-sm">Register a new school</div>
-          <div className="text-xs text-stone-500">Create an admin account for your school</div>
+    <div className="min-h-screen bg-stone-100">
+      {/* Top nav */}
+      <div className="border-b border-stone-200 bg-white">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="h-9 w-9 rounded-full bg-amber-400 flex items-center justify-center text-emerald-950">
+              <School size={18} />
+            </div>
+            <span className="font-semibold text-emerald-900 text-sm">SBA Platform</span>
+          </div>
+          <button onClick={() => onSelect("login")} className="text-sm text-emerald-700 hover:underline flex items-center gap-1">
+            <LogIn size={15} /> Log in
+          </button>
         </div>
-      </button>
-      <button onClick={() => onSelect("teacherSignup")} className="w-full flex items-center gap-3 border border-stone-300 rounded-md p-3 hover:border-emerald-500 hover:bg-emerald-50 text-left">
-        <Users className="text-emerald-700" size={20} />
-        <div>
-          <div className="font-medium text-stone-800 text-sm">Join as a teacher</div>
-          <div className="text-xs text-stone-500">You'll need the school code from your admin</div>
+      </div>
+
+      {/* Hero */}
+      <div className="max-w-5xl mx-auto px-4 pt-12 pb-10 text-center">
+        <h1 className="text-3xl md:text-4xl font-bold text-emerald-900 mb-3">School-Based Assessment, without the spreadsheets</h1>
+        <p className="text-stone-600 max-w-2xl mx-auto mb-8">
+          Register your school, add your teachers and pupils, and let the platform handle grading, class positions,
+          and end-of-term report cards for KG through JHS — printed or emailed straight to guardians.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-3 justify-center">
+          <button onClick={() => onSelect("schoolSignup")} className="btn-primary px-6 py-3">
+            Register your school
+          </button>
+          <button onClick={() => onSelect("teacherSignup")} className="btn-secondary px-6 py-3">
+            Join as a teacher
+          </button>
         </div>
-      </button>
-      <button onClick={() => onSelect("login")} className="w-full flex items-center gap-3 border border-stone-300 rounded-md p-3 hover:border-emerald-500 hover:bg-emerald-50 text-left">
-        <LogIn className="text-emerald-700" size={20} />
-        <div>
-          <div className="font-medium text-stone-800 text-sm">Log in</div>
-          <div className="text-xs text-stone-500">Already have an account</div>
+      </div>
+
+      {/* Video */}
+      <div className="max-w-3xl mx-auto px-4 pb-12">
+        {DEMO_VIDEO_URL ? (
+          <div className="aspect-video rounded-lg overflow-hidden border border-stone-200 shadow-sm">
+            <iframe
+              src={DEMO_VIDEO_URL}
+              title="Platform demo"
+              className="w-full h-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <div className="aspect-video rounded-lg border-2 border-dashed border-stone-300 bg-white flex flex-col items-center justify-center gap-2 text-stone-400">
+            <PlayCircle size={40} />
+            <p className="text-sm">Demo video coming soon</p>
+          </div>
+        )}
+      </div>
+
+      {/* What you get */}
+      <div className="max-w-5xl mx-auto px-4 pb-12 grid sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <FeatureCard icon={ClipboardList} title="Auto-graded scores" desc="GES-style grading, class positions, and JHS aggregates calculated for you." />
+        <FeatureCard icon={Printer} title="Print in one click" desc="Whole-class report cards, formatted for A4, ready to print." />
+        <FeatureCard icon={Mail} title="Email to guardians" desc="Send report cards straight to parents who've provided an email." />
+        <FeatureCard icon={PenTool} title="Signatures & remarks" desc="Uploaded signatures and auto-suggested remarks, based on real scores." />
+      </div>
+
+      {/* How it works */}
+      <div className="bg-white border-y border-stone-200">
+        <div className="max-w-5xl mx-auto px-4 py-12">
+          <h2 className="text-xl font-bold text-emerald-900 text-center mb-8">How it works</h2>
+          <div className="grid md:grid-cols-2 gap-8">
+            <div>
+              <h3 className="font-semibold text-stone-800 mb-3">For head teachers / admins</h3>
+              <ol className="space-y-3 text-sm text-stone-600">
+                <Step n={1}>Register your school and get a unique school code.</Step>
+                <Step n={2}>Share the code with your teachers so they can join.</Step>
+                <Step n={3}>Add students, assign teachers to classes and subjects, and pick your class teachers.</Step>
+                <Step n={4}>Review subjects and grading in Setup — everything's editable to match your school.</Step>
+                <Step n={5}>Print or email report cards for a whole class in one click.</Step>
+              </ol>
+            </div>
+            <div>
+              <h3 className="font-semibold text-stone-800 mb-3">For teachers</h3>
+              <ol className="space-y-3 text-sm text-stone-600">
+                <Step n={1}>Join using your school's code — no need to wait for an invite.</Step>
+                <Step n={2}>Log in from any device — phone, tablet, or laptop.</Step>
+                <Step n={3}>Enter Class Score and Exam scores for your assigned subjects.</Step>
+                <Step n={4}>If you're a class teacher, enter attendance, conduct, and remarks too.</Step>
+                <Step n={5}>Upload your signature once — it appears automatically on every report card.</Step>
+              </ol>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center mt-10">
+            <button onClick={() => onSelect("schoolSignup")} className="btn-primary px-6 py-3">
+              Register your school
+            </button>
+            <button onClick={() => onSelect("teacherSignup")} className="btn-secondary px-6 py-3">
+              Join as a teacher
+            </button>
+          </div>
         </div>
-      </button>
+      </div>
+
+      <Footer />
+      <AuthStyles />
     </div>
   );
 }
 
+function FeatureCard({ icon: Icon, title, desc }) {
+  return (
+    <div className="bg-white rounded-lg border border-stone-200 p-4">
+      <Icon className="text-emerald-700 mb-2" size={22} />
+      <div className="font-medium text-stone-800 text-sm mb-1">{title}</div>
+      <div className="text-xs text-stone-500">{desc}</div>
+    </div>
+  );
+}
+
+function Step({ n, children }) {
+  return (
+    <li className="flex items-start gap-3">
+      <span className="flex-shrink-0 h-6 w-6 rounded-full bg-emerald-800 text-white text-xs flex items-center justify-center font-medium">{n}</span>
+      <span className="pt-0.5">{children}</span>
+    </li>
+  );
+}
 function BackButton({ onBack }) {
   return (
     <button onClick={onBack} className="flex items-center gap-1 text-xs text-stone-500 hover:text-stone-700 mb-3">

@@ -165,7 +165,8 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
           .print-area, .print-area * { visibility: visible; }
           .print-area { position: absolute; top: 0; left: 0; width: 100%; margin:0; padding:0; }
           .no-print { display: none !important; }
-          .report-page { page-break-after: always; box-shadow: none !important; margin: 0 !important; }
+          .report-page { page-break-after: always; box-shadow: none !important; margin: 0 !important; width: 210mm !important; min-height: 297mm !important; max-width: 210mm !important; padding: 12mm !important; }
+          .report-table-scroll { overflow: visible !important; }
           .print-modal-wrapper { position: static !important; overflow: visible !important; height: auto !important; display: block !important; }
           @page { size: A4; margin: 0; }
         }
@@ -220,7 +221,7 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
           <StudentsTab school={school} classes={availableClasses} isAdmin={isAdmin} showToast={showToast} />
         )}
         {activeTab === "scores" && (
-          <ScoresTab school={school} classes={availableClasses} showToast={showToast} />
+          <ScoresTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
         )}
         {activeTab === "reports" && <ReportsTab school={school} classes={availableClasses} />}
         {activeTab === "signature" && <SignatureTab profile={profile} reloadProfile={reloadProfile} showToast={showToast} />}
@@ -552,6 +553,7 @@ function TeachersTab({ school, showToast }) {
   const [teachers, setTeachers] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [expandedKey, setExpandedKey] = useState(null); // `${teacherId}:${classId}`
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -570,6 +572,7 @@ function TeachersTab({ school, showToast }) {
     try {
       if (existing) {
         await api.unassignClass(existing.id);
+        setExpandedKey((k) => (k === `${teacherId}:${classId}` ? null : k));
       } else {
         await api.assignClass(teacherId, school.id, classId);
       }
@@ -589,18 +592,42 @@ function TeachersTab({ school, showToast }) {
     }
   };
 
+  const toggleSubject = async (assignment, subject) => {
+    const current = assignment.subjects || [];
+    const next = current.includes(subject) ? current.filter((s) => s !== subject) : [...current, subject];
+    try {
+      await api.updateTeacherClassAssignment(assignment.id, { subjects: next });
+      await load();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const makeClassTeacher = async (assignment) => {
+    try {
+      await api.setClassTeacher(school.id, assignment.class_id, assignment.is_class_teacher ? null : assignment.id);
+      showToast(assignment.is_class_teacher ? "Removed as class teacher" : "Set as class teacher");
+      await load();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   if (loading) return <div className="text-stone-400 text-sm">Loading teachers…</div>;
 
   return (
     <div className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
       <h2 className="font-semibold text-stone-800 mb-1">Teachers ({teachers.length})</h2>
       <p className="text-xs text-stone-500 mb-4">
-        Tick the classes each teacher should have access to. They'll only see and enter scores for those classes.
+        Tick the classes each teacher should have access to. Then click "Configure" on a class to choose which
+        subjects that teacher can enter scores for, and to set one teacher as the <strong>Class Teacher</strong> —
+        the only one who can enter attendance, conduct, attitude, interest and remarks for that class. Leaving a
+        class's subjects empty gives that teacher access to all subjects in it.
       </p>
       {teachers.length === 0 && <p className="text-stone-400 text-sm">No teachers have joined yet. Share your school code with them.</p>}
       <div className="space-y-4">
         {teachers.map((t) => {
-          const myClasses = assignments.filter((a) => a.teacher_id === t.id).map((a) => a.class_id);
+          const myAssignments = assignments.filter((a) => a.teacher_id === t.id);
           return (
             <div key={t.id} className="border border-stone-200 rounded-md p-3">
               <div className="flex items-center justify-between mb-2">
@@ -617,19 +644,82 @@ function TeachersTab({ school, showToast }) {
                   {t.active ? "Active" : "Disabled"}
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {DEFAULT_CLASSES.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => toggleClass(t.id, c.id)}
-                    className={`text-xs px-2.5 py-1 rounded-full border ${
-                      myClasses.includes(c.id) ? "bg-emerald-800 text-white border-emerald-800" : "bg-white border-stone-300 text-stone-600 hover:border-emerald-400"
-                    }`}
-                  >
-                    {c.name}
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {DEFAULT_CLASSES.map((c) => {
+                  const assignment = myAssignments.find((a) => a.class_id === c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => toggleClass(t.id, c.id)}
+                      className={`text-xs px-2.5 py-1 rounded-full border ${
+                        assignment ? "bg-emerald-800 text-white border-emerald-800" : "bg-white border-stone-300 text-stone-600 hover:border-emerald-400"
+                      }`}
+                    >
+                      {c.name}
+                      {assignment?.is_class_teacher ? " ★" : ""}
+                    </button>
+                  );
+                })}
               </div>
+              {myAssignments.length > 0 && (
+                <div className="flex flex-wrap gap-3 mb-1">
+                  {myAssignments.map((a) => {
+                    const key = `${t.id}:${a.class_id}`;
+                    const className = DEFAULT_CLASSES.find((c) => c.id === a.class_id)?.name;
+                    return (
+                      <button
+                        key={a.id}
+                        onClick={() => setExpandedKey(expandedKey === key ? null : key)}
+                        className="text-xs text-emerald-700 hover:underline"
+                      >
+                        {expandedKey === key ? "Hide" : "Configure"} {className}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {myAssignments.map((a) => {
+                const key = `${t.id}:${a.class_id}`;
+                if (expandedKey !== key) return null;
+                const className = DEFAULT_CLASSES.find((c) => c.id === a.class_id)?.name;
+                const subjectsForClass = school.class_subjects[a.class_id] || [];
+                return (
+                  <div key={a.id} className="mt-2 bg-stone-50 rounded-md p-3">
+                    <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+                      <p className="text-xs font-medium text-stone-700">Subjects in {className}</p>
+                      <button
+                        onClick={() => makeClassTeacher(a)}
+                        className={`text-xs px-2.5 py-1 rounded-full border ${
+                          a.is_class_teacher ? "bg-amber-400 border-amber-400 text-emerald-950" : "bg-white border-stone-300 text-stone-600 hover:border-amber-400"
+                        }`}
+                      >
+                        {a.is_class_teacher ? "★ Class Teacher" : "Set as Class Teacher"}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {subjectsForClass.map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => toggleSubject(a, s)}
+                          className={`text-xs px-2.5 py-1 rounded-full border ${
+                            (a.subjects || []).includes(s)
+                              ? "bg-emerald-700 text-white border-emerald-700"
+                              : "bg-white border-stone-300 text-stone-600 hover:border-emerald-400"
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                      {subjectsForClass.length === 0 && <span className="text-xs text-stone-400">No subjects configured for this class yet.</span>}
+                    </div>
+                    <p className="text-[11px] text-stone-400 mt-2">
+                      {(a.subjects || []).length === 0
+                        ? "No subjects selected — this teacher currently has access to all subjects in this class."
+                        : "Only the selected subjects are visible to this teacher."}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
           );
         })}
@@ -949,7 +1039,7 @@ function StudentsTab({ school, classes, isAdmin, showToast }) {
 /* Scores tab                                                           */
 /* ------------------------------------------------------------------ */
 
-function ScoresTab({ school, classes, showToast }) {
+function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [term, setTerm] = useState(school.current_term);
   const [year, setYear] = useState(school.academic_year);
@@ -957,10 +1047,27 @@ function ScoresTab({ school, classes, showToast }) {
   const [subject, setSubject] = useState("");
   const [students, setStudents] = useState([]);
   const [records, setRecords] = useState({}); // student_id -> record row (or null)
+  const [myAssignments, setMyAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState("");
 
   const subjects = school.class_subjects[classId] || [];
+
+  const myAssignment = isAdmin ? null : myAssignments.find((a) => a.class_id === classId);
+  // Non-admins: if the admin picked specific subjects for this teacher+class,
+  // restrict to those. An empty list means "not yet configured" — falls back
+  // to full access, for backwards compatibility with existing assignments.
+  const allowedSubjects =
+    isAdmin || !myAssignment || !myAssignment.subjects || myAssignment.subjects.length === 0
+      ? subjects
+      : subjects.filter((s) => myAssignment.subjects.includes(s));
+  const canManageOther = isAdmin || Boolean(myAssignment?.is_class_teacher);
+
+  useEffect(() => {
+    if (!isAdmin && profile) {
+      api.fetchTeacherClasses(school.id).then((rows) => setMyAssignments(rows.filter((r) => r.teacher_id === profile.id)));
+    }
+  }, [isAdmin, profile, school.id]);
 
   useEffect(() => {
     if (!classes.find((c) => c.id === classId)) setClassId(classes[0]?.id || "");
@@ -968,9 +1075,10 @@ function ScoresTab({ school, classes, showToast }) {
   }, [classes]);
 
   useEffect(() => {
-    if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    if (!allowedSubjects.includes(subject)) setSubject(allowedSubjects[0] || "");
+    if (mode === "other" && !canManageOther) setMode("subject");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [classId]);
+  }, [classId, myAssignments]);
 
   const load = useCallback(async () => {
     if (!classId) return;
@@ -1022,6 +1130,24 @@ function ScoresTab({ school, classes, showToast }) {
 
   const setPromotedTo = (studentId, value) => saveField(studentId, { promoted_to: value });
 
+  const [applyingAll, setApplyingAll] = useState(false);
+  const applySuggestedToAll = async () => {
+    const eligible = students
+      .map((s) => ({ student: s, percent: computeStudentPercent(getRec(s.id), subjects) }))
+      .filter((x) => x.percent !== null);
+    if (eligible.length === 0) return;
+    if (!confirm(`Apply the suggested remark to ${eligible.length} student(s) with scores entered? This will overwrite their current remarks.`)) return;
+    setApplyingAll(true);
+    for (const { student, percent } of eligible) {
+      const auto = getAutoRemarks(classId, percent);
+      if (auto) {
+        await saveField(student.id, { remarks: { ...getRec(student.id).remarks, teacher: auto.teacher, headteacher: auto.headteacher } });
+      }
+    }
+    setApplyingAll(false);
+    showToast("Suggested remarks applied");
+  };
+
   return (
     <div className="space-y-4">
       <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
@@ -1048,14 +1174,17 @@ function ScoresTab({ school, classes, showToast }) {
           <Field label="Entry mode">
             <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="subject">Subject scores</option>
-              <option value="other">Attendance, conduct & remarks</option>
+              {canManageOther && <option value="other">Attendance, conduct & remarks</option>}
             </select>
           </Field>
         </div>
+        {!isAdmin && !canManageOther && (
+          <p className="text-xs text-stone-400 mt-2">Only the designated Class Teacher can enter attendance, conduct, attitude, interest and remarks for this class.</p>
+        )}
         {mode === "subject" && (
           <div className="mt-3 flex items-center gap-2 flex-wrap">
             <span className="text-xs text-stone-500">Subject:</span>
-            {subjects.map((s) => (
+            {allowedSubjects.map((s) => (
               <button
                 key={s}
                 onClick={() => setSubject(s)}
@@ -1066,7 +1195,7 @@ function ScoresTab({ school, classes, showToast }) {
                 {s}
               </button>
             ))}
-            {subjects.length === 0 && <span className="text-xs text-stone-400">No subjects set for this class.</span>}
+            {allowedSubjects.length === 0 && <span className="text-xs text-stone-400">No subjects available to you for this class.</span>}
           </div>
         )}
       </section>
@@ -1130,11 +1259,20 @@ function ScoresTab({ school, classes, showToast }) {
             </table>
           </div>
         </section>
-      ) : mode === "other" ? (
+      ) : mode === "other" && canManageOther ? (
         <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
-          <h2 className="font-semibold text-stone-800 mb-3">
-            Attendance, conduct & remarks — {classes.find((c) => c.id === classId)?.name}
-          </h2>
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <h2 className="font-semibold text-stone-800">
+              Attendance, conduct & remarks — {classes.find((c) => c.id === classId)?.name}
+            </h2>
+            <button
+              onClick={applySuggestedToAll}
+              disabled={applyingAll || students.length === 0}
+              className="btn-secondary text-xs disabled:opacity-50"
+            >
+              {applyingAll ? "Applying…" : "Use suggested remarks for all students"}
+            </button>
+          </div>
           <div className="space-y-4">
             {students.length === 0 && <p className="text-stone-400 text-sm">No students in this class yet.</p>}
             {students.map((s) => {
@@ -1305,6 +1443,8 @@ function ReportsTab({ school, classes }) {
 
   const headTeacherProfile = useMemo(() => admins.find((a) => a.signature_url) || admins[0] || null, [admins]);
   const classTeacherProfile = useMemo(() => {
+    const designated = teacherClasses.find((tc) => tc.class_id === classId && tc.is_class_teacher);
+    if (designated) return teachers.find((t) => t.id === designated.teacher_id) || null;
     const assignedTeacherIds = teacherClasses.filter((tc) => tc.class_id === classId).map((tc) => tc.teacher_id);
     const assigned = teachers.filter((t) => assignedTeacherIds.includes(t.id));
     if (assigned.length === 0) return null;
@@ -1608,7 +1748,10 @@ function ReportCard({ school, data, term, year, totalStudents, classTeacherName,
   const attendancePct = opened ? ((present / opened) * 100).toFixed(0) : "—";
 
   return (
-    <div className="report-page bg-white mx-auto shadow-sm border border-stone-200" style={{ width: "210mm", minHeight: "297mm", padding: "12mm", boxSizing: "border-box" }}>
+    <div
+      className="report-page bg-white mx-auto shadow-sm border border-stone-200 w-full"
+      style={{ maxWidth: "210mm", padding: "5mm", boxSizing: "border-box" }}
+    >
       <div className="flex items-center justify-between gap-3 border-b-4 border-amber-400 pb-3 mb-4">
         {school.crest_url ? (
           <img src={school.crest_url} alt="Crest" className="h-16 w-16 object-contain" />
@@ -1652,6 +1795,10 @@ function ReportCard({ school, data, term, year, totalStudents, classTeacherName,
           <span className="font-medium">{student.admission_no || "—"}</span>
         </div>
         <div>
+          <span className="text-stone-500">Number on Roll: </span>
+          <span className="font-medium">{totalStudents}</span>
+        </div>
+        <div>
           <span className="text-stone-500">Attendance: </span>
           <span className="font-medium">
             {present}/{opened || "—"} ({attendancePct}%)
@@ -1665,35 +1812,37 @@ function ReportCard({ school, data, term, year, totalStudents, classTeacherName,
         </div>
       </div>
 
-      <table className="w-full text-xs border-collapse mb-4">
-        <thead>
-          <tr className="bg-emerald-900 text-white text-left">
-            <th className="p-1.5 border border-emerald-900">Subject</th>
-            <th className="p-1.5 border border-emerald-900 text-center">Class Score /50</th>
-            <th className="p-1.5 border border-emerald-900 text-center">Exam /50</th>
-            <th className="p-1.5 border border-emerald-900 text-center">Total /100</th>
-            <th className="p-1.5 border border-emerald-900 text-center">Grade</th>
-            <th className="p-1.5 border border-emerald-900 text-center">Position</th>
-            <th className="p-1.5 border border-emerald-900">Remark</th>
-          </tr>
-        </thead>
-        <tbody>
-          {subjectRows.map((r) => (
-            <tr key={r.subject} className="even:bg-stone-50">
-              <td className="p-1.5 border border-stone-300">
-                {r.subject}
-                {isJhs && aggregate?.subjectsUsed?.includes(r.subject) && <span className="text-emerald-700"> *</span>}
-              </td>
-              <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? r.classScore : "—"}</td>
-              <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? r.examScore : "—"}</td>
-              <td className="p-1.5 border border-stone-300 text-center font-medium">{r.hasData ? r.total : "—"}</td>
-              <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? (isJhs ? r.jhsGrade : r.grade) : "—"}</td>
-              <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? ordinal(r.position) : "—"}</td>
-              <td className="p-1.5 border border-stone-300">{r.hasData ? r.remark : "—"}</td>
+      <div className="report-table-scroll overflow-x-auto mb-4">
+        <table className="w-full text-xs border-collapse min-w-[560px]">
+          <thead>
+            <tr className="bg-emerald-900 text-white text-left">
+              <th className="p-1.5 border border-emerald-900">Subject</th>
+              <th className="p-1.5 border border-emerald-900 text-center">Class Score /50</th>
+              <th className="p-1.5 border border-emerald-900 text-center">Exam /50</th>
+              <th className="p-1.5 border border-emerald-900 text-center">Total /100</th>
+              <th className="p-1.5 border border-emerald-900 text-center">Grade</th>
+              <th className="p-1.5 border border-emerald-900 text-center">Position</th>
+              <th className="p-1.5 border border-emerald-900">Remark</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {subjectRows.map((r) => (
+              <tr key={r.subject} className="even:bg-stone-50">
+                <td className="p-1.5 border border-stone-300">
+                  {r.subject}
+                  {isJhs && aggregate?.subjectsUsed?.includes(r.subject) && <span className="text-emerald-700"> *</span>}
+                </td>
+                <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? r.classScore : "—"}</td>
+                <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? r.examScore : "—"}</td>
+                <td className="p-1.5 border border-stone-300 text-center font-medium">{r.hasData ? r.total : "—"}</td>
+                <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? (isJhs ? r.jhsGrade : r.grade) : "—"}</td>
+                <td className="p-1.5 border border-stone-300 text-center">{r.hasData ? ordinal(r.position) : "—"}</td>
+                <td className="p-1.5 border border-stone-300">{r.hasData ? r.remark : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {isJhs && (
         <p className="text-[10px] text-stone-400 -mt-3 mb-4">* Subject counted toward the aggregate (4 core subjects + best 2 electives)</p>
       )}
@@ -1721,18 +1870,18 @@ function ReportCard({ school, data, term, year, totalStudents, classTeacherName,
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-3 text-xs mb-4">
+      <div className="flex flex-col gap-1 text-xs mb-4">
         <div>
-          <span className="text-stone-500 block">Attitude</span>
+          <span className="text-stone-500">Conduct: </span>
+          <span className="font-medium">{rec.conduct?.conduct || "—"}</span>
+        </div>
+        <div>
+          <span className="text-stone-500">Attitude: </span>
           <span className="font-medium">{rec.conduct?.attitude || "—"}</span>
         </div>
         <div>
-          <span className="text-stone-500 block">Interest</span>
+          <span className="text-stone-500">Interest: </span>
           <span className="font-medium">{rec.conduct?.interest || "—"}</span>
-        </div>
-        <div>
-          <span className="text-stone-500 block">Conduct</span>
-          <span className="font-medium">{rec.conduct?.conduct || "—"}</span>
         </div>
       </div>
 
@@ -1777,6 +1926,7 @@ function ReportCard({ school, data, term, year, totalStudents, classTeacherName,
         <div>Vacation date: {school.vacation_date || "—"}</div>
         <div>Next term begins: {school.next_term_date || "—"}</div>
       </div>
+      <p className="text-center text-[9px] text-stone-300 mt-6">Powered by Kwaku Hatrick™</p>
     </div>
   );
 }
