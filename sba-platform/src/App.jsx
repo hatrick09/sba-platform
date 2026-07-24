@@ -35,6 +35,7 @@ import {
   emptyRecordShape,
   computeStudentPercent,
   getAutoRemarks,
+  computePromotionLabel,
 } from "./lib/constants";
 import * as api from "./lib/api";
 import { buildReportEmailHtml } from "./lib/reportEmailTemplate";
@@ -223,7 +224,7 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
         {activeTab === "scores" && (
           <ScoresTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
         )}
-        {activeTab === "reports" && <ReportsTab school={school} classes={availableClasses} />}
+        {activeTab === "reports" && <ReportsTab school={school} classes={availableClasses} isAdmin={isAdmin} />}
         {activeTab === "signature" && <SignatureTab profile={profile} reloadProfile={reloadProfile} showToast={showToast} />}
       </main>
 
@@ -254,6 +255,7 @@ function SetupTab({ school, refreshSchool, showToast }) {
     current_term: school.current_term || "Term 1",
     vacation_date: school.vacation_date || "",
     next_term_date: school.next_term_date || "",
+    promotion_threshold: school.promotion_threshold ?? 40,
   });
   const [classSubjects, setClassSubjects] = useState(school.class_subjects || {});
   const [gradeBands, setGradeBands] = useState(school.grade_bands || []);
@@ -403,7 +405,20 @@ function SetupTab({ school, refreshSchool, showToast }) {
           <Field label="Next term begins">
             <input type="date" className="input" value={form.next_term_date || ""} onChange={(e) => setForm((f) => ({ ...f, next_term_date: e.target.value }))} />
           </Field>
+          <Field label="Promotion threshold (%)">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              className="input"
+              value={form.promotion_threshold}
+              onChange={(e) => setForm((f) => ({ ...f, promotion_threshold: Number(e.target.value) }))}
+            />
+          </Field>
         </div>
+        <p className="text-xs text-stone-500 mt-2">
+          Students scoring at or above this average are automatically shown as promoted on their report card — no manual entry needed.
+        </p>
         <button disabled={saving} type="submit" className="btn-primary mt-4 disabled:opacity-50">
           {saving ? "Saving…" : "Save details"}
         </button>
@@ -1097,6 +1112,25 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
     load();
   }, [load]);
 
+  const [daysOpened, setDaysOpened] = useState("");
+  const [savingDaysOpened, setSavingDaysOpened] = useState(false);
+
+  useEffect(() => {
+    api.fetchTermAttendance(school.id, year, term).then((row) => setDaysOpened(row?.days_opened ?? ""));
+  }, [school.id, year, term]);
+
+  const saveDaysOpened = async (value) => {
+    setSavingDaysOpened(true);
+    try {
+      await api.upsertTermAttendance(school.id, year, term, value === "" ? null : Number(value));
+      showToast("Saved");
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSavingDaysOpened(false);
+    }
+  };
+
   const getRec = (studentId) => records[studentId] || { ...emptyRecordShape(), student_id: studentId };
 
   const saveField = async (studentId, patch) => {
@@ -1128,7 +1162,6 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
     saveField(studentId, { [section]: { ...(rec[section] || {}), [field]: value } });
   };
 
-  const setPromotedTo = (studentId, value) => saveField(studentId, { promoted_to: value });
 
   const [applyingAll, setApplyingAll] = useState(false);
   const applySuggestedToAll = async () => {
@@ -1273,6 +1306,22 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
               {applyingAll ? "Applying…" : "Use suggested remarks for all students"}
             </button>
           </div>
+          <div className="bg-stone-50 rounded-md p-3 mb-4 flex items-center gap-3 flex-wrap">
+            <span className="text-xs text-stone-600 font-medium">Times school opened this term (applies to every class):</span>
+            {isAdmin ? (
+              <input
+                type="number"
+                min={0}
+                className="input w-24 py-1"
+                value={daysOpened}
+                onChange={(e) => setDaysOpened(e.target.value)}
+                onBlur={(e) => saveDaysOpened(e.target.value)}
+              />
+            ) : (
+              <span className="text-sm font-medium text-stone-800">{daysOpened || "Not set yet"}</span>
+            )}
+            {savingDaysOpened && <span className="text-xs text-stone-400">saving…</span>}
+          </div>
           <div className="space-y-4">
             {students.length === 0 && <p className="text-stone-400 text-sm">No students in this class yet.</p>}
             {students.map((s) => {
@@ -1285,14 +1334,8 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
                     {s.name} {savingKey === s.id && <span className="text-xs text-stone-400">saving…</span>}
                   </div>
                   <div className="grid md:grid-cols-3 gap-3">
-                    <Field label="Times school opened">
-                      <input type="number" className="input" value={rec.attendance.opened} onChange={(e) => setOtherField(s.id, "attendance", "opened", e.target.value)} />
-                    </Field>
                     <Field label="Times present">
                       <input type="number" className="input" value={rec.attendance.present} onChange={(e) => setOtherField(s.id, "attendance", "present", e.target.value)} />
-                    </Field>
-                    <Field label="Promoted to (final term)">
-                      <input className="input" value={rec.promoted_to || ""} onChange={(e) => setPromotedTo(s.id, e.target.value)} placeholder="e.g. Basic 5" />
                     </Field>
                     <Field label="Attitude">
                       <select className="input" value={rec.conduct.attitude} onChange={(e) => setOtherField(s.id, "conduct", "attitude", e.target.value)}>
@@ -1371,11 +1414,12 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
 /* Reports tab                                                          */
 /* ------------------------------------------------------------------ */
 
-function computeClassData(students, subjects, recordsMap, school, classId) {
+function computeClassData(students, subjects, recordsMap, school, classId, promoteAll) {
   const isJhs = isJhsClass(classId);
   const gradeBands = school.grade_bands;
   const jhsScale = school.jhs_grade_scale && school.jhs_grade_scale.length ? school.jhs_grade_scale : DEFAULT_JHS_GRADE_SCALE;
   const coreSubjects = school.jhs_core_subjects && school.jhs_core_subjects.length ? school.jhs_core_subjects : DEFAULT_JHS_CORE_SUBJECTS;
+  const threshold = school.promotion_threshold ?? 40;
 
   const perStudent = students.map((s) => {
     const rec = recordsMap[s.id] || emptyRecordShape();
@@ -1391,8 +1435,10 @@ function computeClassData(students, subjects, recordsMap, school, classId) {
     const obtained = subjectRows.reduce((a, r) => a + r.total, 0);
     const obtainable = subjects.length * 100;
     const percent = obtainable ? (obtained / obtainable) * 100 : 0;
+    const hasAnyData = subjectRows.some((r) => r.hasData);
     const aggregate = isJhs ? computeJhsAggregate(subjectRows, coreSubjects) : null;
-    return { student: s, rec, subjectRows, obtained, obtainable, percent, aggregate };
+    const promotionLabel = computePromotionLabel({ classId, percent: hasAnyData ? percent : null, promoteAll, threshold });
+    return { student: s, rec, subjectRows, obtained, obtainable, percent, aggregate, promotionLabel };
   });
 
   subjects.forEach((subj, si) => {
@@ -1412,7 +1458,7 @@ function computeClassData(students, subjects, recordsMap, school, classId) {
   return perStudent;
 }
 
-function ReportsTab({ school, classes }) {
+function ReportsTab({ school, classes, isAdmin }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [term, setTerm] = useState(school.current_term);
   const [year, setYear] = useState(school.academic_year);
@@ -1451,6 +1497,31 @@ function ReportsTab({ school, classes }) {
     return assigned.find((t) => t.signature_url) || assigned[0];
   }, [teacherClasses, teachers, classId]);
 
+  const [daysOpened, setDaysOpened] = useState(null);
+  const [promoteAll, setPromoteAll] = useState(false);
+  const [savingPromote, setSavingPromote] = useState(false);
+
+  useEffect(() => {
+    api.fetchTermAttendance(school.id, year, term).then((row) => setDaysOpened(row?.days_opened ?? null));
+  }, [school.id, year, term]);
+
+  useEffect(() => {
+    if (!classId) return;
+    api.fetchPromotionOverride(school.id, classId, year, term).then((row) => setPromoteAll(Boolean(row?.promote_all)));
+  }, [school.id, classId, year, term]);
+
+  const togglePromoteAll = async () => {
+    setSavingPromote(true);
+    try {
+      await api.setPromotionOverride(school.id, classId, year, term, !promoteAll);
+      setPromoteAll((p) => !p);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSavingPromote(false);
+    }
+  };
+
   useEffect(() => {
     if (!classId) return;
     (async () => {
@@ -1467,7 +1538,10 @@ function ReportsTab({ school, classes }) {
     })();
   }, [school.id, classId, year, term]);
 
-  const classData = useMemo(() => computeClassData(students, subjects, recordsMap, school, classId), [students, subjects, recordsMap, school, classId]);
+  const classData = useMemo(
+    () => computeClassData(students, subjects, recordsMap, school, classId, promoteAll),
+    [students, subjects, recordsMap, school, classId, promoteAll]
+  );
 
   const missingCount = classData.filter((p) => p.subjectRows.some((r) => !r.hasData)).length;
 
@@ -1502,6 +1576,7 @@ function ReportsTab({ school, classes }) {
           term,
           year,
           totalStudents: classData.length,
+          daysOpened,
           classTeacherName: classTeacherProfile?.full_name,
           headTeacherName: headTeacherProfile?.full_name,
         });
@@ -1559,6 +1634,17 @@ function ReportsTab({ school, classes }) {
             {missingCount > 0 && (
               <div className="mb-3 flex items-center gap-2 rounded-md bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
                 <AlertTriangle size={16} /> {missingCount} student(s) have missing scores for one or more subjects — treated as 0 until entered.
+              </div>
+            )}
+            {isAdmin && (
+              <div className="mb-3 flex items-center gap-3 flex-wrap rounded-md bg-stone-50 px-3 py-2">
+                <span className="text-xs text-stone-600">
+                  Promotion is normally worked out automatically from each pupil's average (threshold: {school.promotion_threshold ?? 40}%).
+                </span>
+                <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                  <input type="checkbox" checked={promoteAll} disabled={savingPromote} onChange={togglePromoteAll} />
+                  Promote every pupil in this class regardless of score (school policy)
+                </label>
               </div>
             )}
             <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
@@ -1683,6 +1769,7 @@ function ReportsTab({ school, classes }) {
                     term={term}
                     year={year}
                     totalStudents={classData.length}
+                    daysOpened={daysOpened}
                     classTeacherName={classTeacherProfile?.full_name}
                     classTeacherSignature={classTeacherProfile?.signature_url}
                     headTeacherName={headTeacherProfile?.full_name}
@@ -1740,10 +1827,10 @@ function ReportsTab({ school, classes }) {
 /* Report card                                                          */
 /* ------------------------------------------------------------------ */
 
-function ReportCard({ school, data, term, year, totalStudents, classTeacherName, classTeacherSignature, headTeacherName, headTeacherSignature }) {
-  const { student, rec, subjectRows, obtained, obtainable, percent, overallPosition, aggregate } = data;
+function ReportCard({ school, data, term, year, totalStudents, daysOpened, classTeacherName, classTeacherSignature, headTeacherName, headTeacherSignature }) {
+  const { student, rec, subjectRows, obtained, obtainable, percent, overallPosition, aggregate, promotionLabel } = data;
   const isJhs = isJhsClass(student.class_id);
-  const opened = Number(rec.attendance?.opened) || 0;
+  const opened = Number(daysOpened) || 0;
   const present = Number(rec.attendance?.present) || 0;
   const attendancePct = opened ? ((present / opened) * 100).toFixed(0) : "—";
 
@@ -1894,12 +1981,10 @@ function ReportCard({ school, data, term, year, totalStudents, classTeacherName,
           <span className="text-stone-500 block mb-0.5">Head teacher's remark</span>
           <div className="border-b border-stone-300 pb-1 min-h-[1.2em]">{rec.remarks?.headteacher || ""}</div>
         </div>
-        {rec.promoted_to && (
-          <div>
-            <span className="text-stone-500">Promoted to: </span>
-            <span className="font-medium">{rec.promoted_to}</span>
-          </div>
-        )}
+        <div>
+          <span className="text-stone-500">Promotion status: </span>
+          <span className="font-medium">{promotionLabel}</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-6 text-xs mt-8">

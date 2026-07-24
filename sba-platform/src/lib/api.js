@@ -149,6 +149,55 @@ export function fileExt(file) {
   return parts.length > 1 ? parts.pop().toLowerCase() : "jpg";
 }
 
+/* ---------------- Term attendance (shared "days opened" value) ---------------- */
+
+export async function fetchTermAttendance(schoolId, academicYear, term) {
+  const { data, error } = await supabase
+    .from("term_attendance")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("academic_year", academicYear)
+    .eq("term", term)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function upsertTermAttendance(schoolId, academicYear, term, daysOpened) {
+  const { data, error } = await supabase
+    .from("term_attendance")
+    .upsert({ school_id: schoolId, academic_year: academicYear, term, days_opened: daysOpened }, { onConflict: "school_id,academic_year,term" })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+/* ---------------- Promotion overrides ---------------- */
+
+export async function fetchPromotionOverride(schoolId, classId, academicYear, term) {
+  const { data, error } = await supabase
+    .from("promotion_overrides")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("academic_year", academicYear)
+    .eq("term", term)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function setPromotionOverride(schoolId, classId, academicYear, term, promoteAll) {
+  const { data, error } = await supabase
+    .from("promotion_overrides")
+    .upsert({ school_id: schoolId, class_id: classId, academic_year: academicYear, term, promote_all: promoteAll }, { onConflict: "school_id,class_id,academic_year,term" })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 /* ---------------- Email ---------------- */
 
 export async function sendReportEmail({ to, subject, html }) {

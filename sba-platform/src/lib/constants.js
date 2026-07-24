@@ -12,6 +12,38 @@ export const DEFAULT_CLASSES = [
   { id: "jhs3", name: "JHS 3" },
 ];
 
+// Which class a student moves up to. jhs3 has no next class in this system —
+// they've completed JHS and move on to SHS.
+export const NEXT_CLASS_ID = {
+  kg1: "kg2",
+  kg2: "b1",
+  b1: "b2",
+  b2: "b3",
+  b3: "b4",
+  b4: "b5",
+  b5: "b6",
+  b6: "jhs1",
+  jhs1: "jhs2",
+  jhs2: "jhs3",
+  jhs3: null,
+};
+
+// Computes the promotion line shown on a report card. Never manually typed
+// by a teacher — either derived from the student's average against the
+// school's promotion threshold, or forced by a school-wide "promote
+// everyone" policy override for that class/term.
+export function computePromotionLabel({ classId, percent, promoteAll, threshold }) {
+  const currentName = DEFAULT_CLASSES.find((c) => c.id === classId)?.name || classId;
+  const nextId = NEXT_CLASS_ID[classId];
+  const nextName = nextId ? DEFAULT_CLASSES.find((c) => c.id === nextId)?.name : null;
+  const promotedText = nextName ? `Promoted to ${nextName}` : "Completed JHS — proceeds to SHS";
+
+  if (promoteAll) return promotedText;
+  if (percent === null || percent === undefined) return "—";
+  const pass = percent >= (threshold ?? 40);
+  return pass ? promotedText : `Repeats ${currentName}`;
+}
+
 export const DEFAULT_SUBJECTS = {
   kg1: ["Language & Literacy", "Numeracy", "Our World Our People", "Creative Arts", "Physical Education"],
   kg2: ["Language & Literacy", "Numeracy", "Our World Our People", "Creative Arts", "Physical Education"],

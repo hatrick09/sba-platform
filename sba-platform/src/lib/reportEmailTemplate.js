@@ -1,10 +1,10 @@
 import { DEFAULT_CLASSES, ordinal, isJhsClass } from "./constants";
 
-export function buildReportEmailHtml({ school, data, term, year, totalStudents, classTeacherName, headTeacherName }) {
-  const { student, rec, subjectRows, obtained, obtainable, percent, overallPosition, aggregate } = data;
+export function buildReportEmailHtml({ school, data, term, year, totalStudents, daysOpened, classTeacherName, headTeacherName }) {
+  const { student, rec, subjectRows, obtained, obtainable, percent, overallPosition, aggregate, promotionLabel } = data;
   const isJhs = isJhsClass(student.class_id);
   const className = DEFAULT_CLASSES.find((c) => c.id === student.class_id)?.name || student.class_id;
-  const opened = Number(rec.attendance?.opened) || 0;
+  const opened = Number(daysOpened) || 0;
   const present = Number(rec.attendance?.present) || 0;
   const attendancePct = opened ? ((present / opened) * 100).toFixed(0) : "—";
 
@@ -39,6 +39,10 @@ export function buildReportEmailHtml({ school, data, term, year, totalStudents, 
       <tr>
         <td style="padding:2px 0;"><span style="color:#78716c;">Attendance:</span> <strong>${present}/${opened || "—"} (${attendancePct}%)</strong></td>
         <td style="padding:2px 0;"><span style="color:#78716c;">Position in class:</span> <strong>${ordinal(overallPosition)} of ${totalStudents}</strong></td>
+      </tr>
+      <tr>
+        <td style="padding:2px 0;"><span style="color:#78716c;">Number on Roll:</span> <strong>${totalStudents}</strong></td>
+        <td style="padding:2px 0;"><span style="color:#78716c;">Promotion status:</span> <strong>${escapeHtml(promotionLabel)}</strong></td>
       </tr>
     </table>
 
@@ -94,6 +98,7 @@ export function buildReportEmailHtml({ school, data, term, year, totalStudents, 
     <p style="font-size:11px;color:#a8a29e;margin-top:24px;">
       Vacation date: ${school.vacation_date || "—"} &nbsp;•&nbsp; Next term begins: ${school.next_term_date || "—"}
     </p>
+    <p style="font-size:9px;color:#d6d3d1;text-align:center;margin-top:16px;">Powered by Kwaku Hatrick™</p>
   </div>`;
 }
 
