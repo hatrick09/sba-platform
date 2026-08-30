@@ -1,4 +1,6 @@
 export const DEFAULT_CLASSES = [
+  { id: "creche", name: "Crèche" },
+  { id: "nursery", name: "Nursery" },
   { id: "kg1", name: "KG 1" },
   { id: "kg2", name: "KG 2" },
   { id: "b1", name: "Basic 1" },
@@ -12,9 +14,45 @@ export const DEFAULT_CLASSES = [
   { id: "jhs3", name: "JHS 3" },
 ];
 
+const BASE_CLASS_IDS = new Set(DEFAULT_CLASSES.map((c) => c.id));
+const STREAM_LETTERS = "ABCDE";
+
+// A streamed class id is just the base id with a letter appended (e.g. "b1a").
+// This recovers the base id (e.g. "b1") for any class id, streamed or not.
+export function baseClassId(classId) {
+  if (!classId) return classId;
+  if (BASE_CLASS_IDS.has(classId)) return classId;
+  const stripped = classId.slice(0, -1);
+  if (BASE_CLASS_IDS.has(stripped)) return stripped;
+  return classId;
+}
+
+// Expands DEFAULT_CLASSES into the school's actual classes, splitting any
+// class configured with more than one stream (school.class_streams =
+// { b1: 3 } means Basic 1 becomes Basic 1A / 1B / 1C). Classes not
+// mentioned, or set to 1, stay as a single un-suffixed class as before.
+export function getSchoolClasses(school) {
+  const streams = school?.class_streams || {};
+  const result = [];
+  DEFAULT_CLASSES.forEach((c) => {
+    const count = Math.max(1, Math.min(5, Number(streams[c.id]) || 1));
+    if (count <= 1) {
+      result.push({ id: c.id, name: c.name, baseClassId: c.id });
+    } else {
+      for (let i = 0; i < count; i++) {
+        const letter = STREAM_LETTERS[i];
+        result.push({ id: `${c.id}${letter.toLowerCase()}`, name: `${c.name}${letter}`, baseClassId: c.id });
+      }
+    }
+  });
+  return result;
+}
+
 // Which class a student moves up to. jhs3 has no next class in this system —
 // they've completed JHS and move on to SHS.
 export const NEXT_CLASS_ID = {
+  creche: "nursery",
+  nursery: "kg1",
   kg1: "kg2",
   kg2: "b1",
   b1: "b2",
@@ -33,9 +71,15 @@ export const NEXT_CLASS_ID = {
 // school's promotion threshold, or forced by a school-wide "promote
 // everyone" policy override for that class/term.
 export function computePromotionLabel({ classId, percent, promoteAll, threshold }) {
-  const currentName = DEFAULT_CLASSES.find((c) => c.id === classId)?.name || classId;
-  const nextId = NEXT_CLASS_ID[classId];
-  const nextName = nextId ? DEFAULT_CLASSES.find((c) => c.id === nextId)?.name : null;
+  const base = baseClassId(classId);
+  const suffix = classId.length > base.length ? classId.slice(base.length).toUpperCase() : "";
+  const baseName = DEFAULT_CLASSES.find((c) => c.id === base)?.name || base;
+  const currentName = baseName + suffix;
+
+  const nextBase = NEXT_CLASS_ID[base];
+  const nextBaseName = nextBase ? DEFAULT_CLASSES.find((c) => c.id === nextBase)?.name : null;
+  // Keeps the same stream letter going up a class where possible (Basic 1A -> Basic 2A).
+  const nextName = nextBaseName ? nextBaseName + suffix : null;
   const promotedText = nextName ? `Promoted to ${nextName}` : "Completed JHS — proceeds to SHS";
 
   if (promoteAll) return promotedText;
@@ -45,6 +89,8 @@ export function computePromotionLabel({ classId, percent, promoteAll, threshold 
 }
 
 export const DEFAULT_SUBJECTS = {
+  creche: ["Language & Literacy", "Numeracy", "Creative Arts", "Physical Development", "Health & Hygiene"],
+  nursery: ["Language & Literacy", "Numeracy", "Our World Our People", "Creative Arts", "Physical Development", "Health & Hygiene"],
   kg1: ["Language & Literacy", "Numeracy", "Our World Our People", "Creative Arts", "Physical Education"],
   kg2: ["Language & Literacy", "Numeracy", "Our World Our People", "Creative Arts", "Physical Education"],
   b1: ["English Language", "Mathematics", "Science", "Our World Our People", "Religious & Moral Education", "Ghanaian Language", "Creative Arts", "Physical Education"],
@@ -113,6 +159,8 @@ export const TERMS = ["Term 1", "Term 2", "Term 3"];
 
 // Which "level group" each class belongs to, for picking the right remark wording
 export const LEVEL_GROUP_BY_CLASS = {
+  creche: "early",
+  nursery: "early",
   kg1: "kg",
   kg2: "kg",
   b1: "lower",
@@ -125,6 +173,18 @@ export const LEVEL_GROUP_BY_CLASS = {
   jhs2: "jhs",
   jhs3: "jhs",
 };
+
+export const LEVEL_LABELS = {
+  early: "Crèche & Nursery",
+  kg: "KG",
+  lower: "Lower Primary (B1–B3)",
+  upper: "Upper Primary (B4–B6)",
+  jhs: "JHS",
+};
+
+export function classIdsForLevel(level) {
+  return Object.keys(LEVEL_GROUP_BY_CLASS).filter((cid) => LEVEL_GROUP_BY_CLASS[cid] === level);
+}
 
 // Auto-suggested remarks, keyed by level group, based on overall percentage
 // scored for the term. Bands are checked top to bottom (first match wins).
@@ -228,9 +288,11 @@ export const REMARK_BANDS = {
     ],
   },
 };
+// Crèche & Nursery reuse the same nurturing, developmental wording as KG.
+REMARK_BANDS.early = REMARK_BANDS.kg;
 
 export function isJhsClass(classId) {
-  return LEVEL_GROUP_BY_CLASS[classId] === "jhs";
+  return LEVEL_GROUP_BY_CLASS[baseClassId(classId)] === "jhs";
 }
 
 function pickBand(bands, percent) {
@@ -257,7 +319,7 @@ export function computeStudentPercent(rec, subjects) {
 
 export function getAutoRemarks(classId, percent) {
   if (percent === null || percent === undefined) return null;
-  const group = LEVEL_GROUP_BY_CLASS[classId] || "jhs";
+  const group = LEVEL_GROUP_BY_CLASS[baseClassId(classId)] || "jhs";
   const bands = REMARK_BANDS[group];
   return {
     teacher: pickBand(bands.teacher, percent),
@@ -310,4 +372,151 @@ export function emptyRecordShape() {
     remarks: { teacher: "", headteacher: "" },
     promoted_to: "",
   };
+}
+
+export function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export const TIMETABLE_DAYS_LIST = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Auto-generates a clash-free weekly timetable for every class in a level.
+// - classIds: classes in this level (e.g. b4, b5, b6)
+// - periodIndexes: the school's period numbers (excluding any you don't want auto-filled)
+// - subjectFrequency: [{ subject, periodsPerWeek }]
+// - teacherMap: `${classId}::${subject}` -> teacherId, wherever a specific
+//   teacher is known (from subject-level assignments in the Teachers tab) —
+//   used to stop that teacher being double-booked across classes at once
+// Returns { grid: { [classId]: { [day]: { [periodIndex]: subject|null } } }, unplaced: [{classId, subject}] }
+export function generateLevelTimetable({ classIds, periods, subjectFrequency, teacherMap }) {
+  const days = TIMETABLE_DAYS_LIST;
+
+  const isFixedOnDay = (period, day) => {
+    if (!period.fixed_activity) return false;
+    if (!period.fixed_days || period.fixed_days.length === 0) return true;
+    return period.fixed_days.includes(day);
+  };
+
+  const grid = {};
+  classIds.forEach((cid) => {
+    grid[cid] = {};
+    days.forEach((d) => {
+      grid[cid][d] = {};
+      periods.forEach((p) => {
+        grid[cid][d][p.period_index] = isFixedOnDay(p, d) ? p.fixed_activity : null;
+      });
+    });
+  });
+
+  const teacherBusy = {};
+
+  // How many period slots this subject already occupies today for this
+  // class — used to enforce the hard cap of 2 (a double period, never
+  // three separate periods of the same subject in one day).
+  const countSubjectToday = (classId, day, subject) =>
+    Object.values(grid[classId][day]).filter((v) => v === subject).length;
+
+  const adjacentPairs = [];
+  for (let i = 0; i < periods.length - 1; i++) {
+    if (periods[i + 1].period_index === periods[i].period_index + 1) {
+      adjacentPairs.push([periods[i], periods[i + 1]]);
+    }
+  }
+
+  let tasks = [];
+  classIds.forEach((cid) => {
+    subjectFrequency.forEach(({ subject, periodsPerWeek, isDouble }) => {
+      const count = periodsPerWeek || 0;
+      if (isDouble) {
+        const pairCount = Math.floor(count / 2);
+        for (let i = 0; i < pairCount; i++) tasks.push({ classId: cid, subject, double: true });
+        if (count % 2 === 1) tasks.push({ classId: cid, subject, double: false });
+      } else {
+        for (let i = 0; i < count; i++) tasks.push({ classId: cid, subject, double: false });
+      }
+    });
+  });
+  tasks = shuffle(tasks);
+
+  // allowSameDayRepeat=false: only place on a day this subject hasn't
+  // touched at all yet (spreads it across the week).
+  // allowSameDayRepeat=true (fallback, used only if no fresh day exists):
+  // still capped so the subject NEVER exceeds 2 periods in one day.
+  const tryPlaceSingle = (task, allowSameDayRepeat) => {
+    const teacherId = teacherMap[`${task.classId}::${task.subject}`];
+    for (const day of shuffle(days)) {
+      const countToday = countSubjectToday(task.classId, day, task.subject);
+      if (!allowSameDayRepeat && countToday > 0) continue;
+      if (allowSameDayRepeat && countToday >= 2) continue; // hard cap — never a 3rd period
+      for (const p of shuffle(periods)) {
+        const pi = p.period_index;
+        if (isFixedOnDay(p, day)) continue;
+        if (grid[task.classId][day][pi] !== null) continue;
+        if (teacherId && teacherBusy[teacherId]?.[day]?.[pi]) continue;
+        grid[task.classId][day][pi] = task.subject;
+        if (teacherId) {
+          teacherBusy[teacherId] = teacherBusy[teacherId] || {};
+          teacherBusy[teacherId][day] = teacherBusy[teacherId][day] || {};
+          teacherBusy[teacherId][day][pi] = true;
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // A double period always needs a day with ZERO existing occurrences of
+  // this subject — adding a pair to a day that already has one period of
+  // it would push the day's total to 3, which is exactly what's not
+  // allowed. So both tiers here require countToday === 0.
+  const tryPlaceDouble = (task) => {
+    const teacherId = teacherMap[`${task.classId}::${task.subject}`];
+    for (const day of shuffle(days)) {
+      const countToday = countSubjectToday(task.classId, day, task.subject);
+      if (countToday !== 0) continue;
+      for (const [p1, p2] of shuffle(adjacentPairs)) {
+        if (isFixedOnDay(p1, day) || isFixedOnDay(p2, day)) continue;
+        if (grid[task.classId][day][p1.period_index] !== null) continue;
+        if (grid[task.classId][day][p2.period_index] !== null) continue;
+        if (
+          teacherId &&
+          (teacherBusy[teacherId]?.[day]?.[p1.period_index] || teacherBusy[teacherId]?.[day]?.[p2.period_index])
+        )
+          continue;
+        grid[task.classId][day][p1.period_index] = task.subject;
+        grid[task.classId][day][p2.period_index] = task.subject;
+        if (teacherId) {
+          teacherBusy[teacherId] = teacherBusy[teacherId] || {};
+          teacherBusy[teacherId][day] = teacherBusy[teacherId][day] || {};
+          teacherBusy[teacherId][day][p1.period_index] = true;
+          teacherBusy[teacherId][day][p2.period_index] = true;
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const unplaced = [];
+  for (const task of tasks) {
+    if (task.double) {
+      if (tryPlaceDouble(task)) continue;
+      unplaced.push(task);
+    } else {
+      if (tryPlaceSingle(task, false)) continue;
+      if (tryPlaceSingle(task, true)) continue;
+      unplaced.push(task);
+    }
+  }
+
+  return { grid, unplaced };
 }
