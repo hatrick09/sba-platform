@@ -802,14 +802,24 @@ export function computeLateStatus(checkInDate, expectedStartTime) {
 // Self check-in — a teacher (or admin) clocking themselves in for today.
 // Upserts so re-clicking "Clock in" on the same day just updates the
 // existing row rather than erroring.
-export async function checkInTeacher({ schoolId, teacherId, expectedStartTime }) {
+export async function checkInTeacher({ schoolId, teacherId, expectedStartTime, lat, lng, distanceM }) {
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const status = computeLateStatus(now, expectedStartTime);
   const { data, error } = await supabase
     .from("teacher_attendance")
     .upsert(
-      { school_id: schoolId, teacher_id: teacherId, attendance_date: today, check_in_time: now.toISOString(), status, marked_by: teacherId },
+      {
+        school_id: schoolId,
+        teacher_id: teacherId,
+        attendance_date: today,
+        check_in_time: now.toISOString(),
+        status,
+        marked_by: teacherId,
+        check_in_lat: lat ?? null,
+        check_in_lng: lng ?? null,
+        check_in_distance_m: distanceM ?? null,
+      },
       { onConflict: "teacher_id,attendance_date" }
     )
     .select()
@@ -818,11 +828,16 @@ export async function checkInTeacher({ schoolId, teacherId, expectedStartTime })
   return data;
 }
 
-export async function checkOutTeacher({ teacherId }) {
+export async function checkOutTeacher({ teacherId, lat, lng, distanceM }) {
   const today = new Date().toISOString().slice(0, 10);
   const { data, error } = await supabase
     .from("teacher_attendance")
-    .update({ check_out_time: new Date().toISOString() })
+    .update({
+      check_out_time: new Date().toISOString(),
+      check_out_lat: lat ?? null,
+      check_out_lng: lng ?? null,
+      check_out_distance_m: distanceM ?? null,
+    })
     .eq("teacher_id", teacherId)
     .eq("attendance_date", today)
     .select()
@@ -830,7 +845,6 @@ export async function checkOutTeacher({ teacherId }) {
   if (error) throw error;
   return data;
 }
-
 // Admin create/correct — e.g. marking someone absent, or fixing a status a
 // teacher forgot to record themselves.
 export async function upsertTeacherAttendance(row) {
@@ -978,4 +992,120 @@ export async function uploadHomeworkMedia(bucket, path, file) {
   if (uploadError) throw uploadError;
   const { data } = supabase.storage.from(bucket).getPublicUrl(path);
   return data.publicUrl;
+}
+/* ---------------- Lesson notes ---------------- */
+
+export async function fetchLessonNotesForTeacher(schoolId, teacherId) {
+  const { data, error } = await supabase
+    .from("lesson_notes")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("teacher_id", teacherId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchLessonNotesForSchool(schoolId) {
+  const { data, error } = await supabase
+    .from("lesson_notes")
+    .select("*")
+    .eq("school_id", schoolId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
+export async function addLessonNote(row) {
+  const { data, error } = await supabase.from("lesson_notes").insert(row).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function vetLessonNote(id, patch) {
+  const { data, error } = await supabase.from("lesson_notes").update(patch).eq("id", id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteLessonNote(id) {
+  const { error } = await supabase.from("lesson_notes").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// Plain file upload, no image resizing — lesson notes are usually PDF/Word
+// documents, sometimes a photographed page.
+export async function uploadFile(bucket, path, file) {
+  const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file, {
+    upsert: true,
+    cacheControl: "31536000",
+  });
+  if (uploadError) throw uploadError;
+  const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+  return data.publicUrl;
+}
+/* ---------------- Notifications ---------------- */
+
+export async function fetchNotifications(userId, limit = 30) {
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchUnreadNotificationCount(userId) {
+  const { count, error } = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("is_read", false);
+  if (error) throw error;
+  return count || 0;
+}
+
+export async function markNotificationRead(id) {
+  const { error } = await supabase.from("notifications").update({ is_read: true }).eq("id", id);
+  if (error) throw error;
+}
+
+export async function markAllNotificationsRead(userId) {
+  const { error } = await supabase.from("notifications").update({ is_read: true }).eq("user_id", userId).eq("is_read", false);
+  if (error) throw error;
+}
+
+// Silently swallows errors — a notification failing to send should never
+// block the actual action (posting an announcement, admitting a student,
+// etc.) from succeeding.
+export async function createNotifications(rows) {
+  if (!rows || rows.length === 0) return;
+  try {
+    const { error } = await supabase.from("notifications").insert(rows);
+    if (error) throw error;
+  } catch (e) {
+    // non-critical
+  }
+}
+
+// Guardians linked to active students in a class (or the whole school if classId is null)
+export async function fetchGuardianIdsForClass(schoolId, classId) {
+  let studentQuery = supabase.from("students").select("id").eq("school_id", schoolId).eq("status", "active");
+  if (classId) studentQuery = studentQuery.eq("class_id", classId);
+  const { data: students, error: sErr } = await studentQuery;
+  if (sErr) throw sErr;
+  if (!students || students.length === 0) return [];
+  const studentIds = students.map((s) => s.id);
+  const { data: links, error: lErr } = await supabase.from("guardian_students").select("guardian_id").in("student_id", studentIds);
+  if (lErr) throw lErr;
+  return Array.from(new Set((links || []).map((l) => l.guardian_id)));
+}
+
+// Teachers assigned to a specific class (for new-admission notifications)
+export async function fetchTeacherIdsForClass(schoolId, classId) {
+  const { data, error } = await supabase.from("teacher_classes").select("teacher_id").eq("school_id", schoolId).eq("class_id", classId);
+  if (error) throw error;
+  return Array.from(new Set((data || []).map((r) => r.teacher_id)));
 }

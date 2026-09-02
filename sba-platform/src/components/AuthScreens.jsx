@@ -64,14 +64,14 @@ export default function AuthScreens() {
                   <School size={26} />
                 </div>
               </button>
-              <h1 className="text-xl font-bold text-blue-900">School Management System</h1>
+              <h1 className="text-xl font-bold text-blue-900">Adumea</h1>
               <p className="text-sm text-stone-500">Academics, attendance & report cards for Creche–JHS, built for Ghanaian schools</p>
             </div>
             <button
               onClick={() => setMode("landing")}
               className="hidden md:inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:text-blue-900 mb-4"
             >
-              <School size={16} /> Hatrick_Bytes School Management System
+             <School size={16} /> Adumea
             </button>
 
             <div className="bg-white rounded-lg border border-stone-200 p-5 shadow-sm">
@@ -206,7 +206,7 @@ function SiteHeader({ onSelect, mobileMenuOpen, setMobileMenuOpen }) {
           <div className="h-9 w-9 rounded-full bg-amber-400 flex items-center justify-center text-blue-950 flex-shrink-0">
             <School size={18} />
           </div>
-          <span className="font-semibold text-blue-900 text-sm sm:text-base truncate">Hatrick_Bytes School Management System</span>
+          <span className="font-semibold text-blue-900 text-sm sm:text-base truncate">Adumea</span>
         </div>
 
         <nav className="hidden md:flex items-center gap-6">
@@ -285,9 +285,9 @@ function HeroSection({ onSelect }) {
       <div className="absolute inset-0 bg-gradient-to-r from-blue-950/95 via-blue-950/85 to-blue-950/65" />
       <div className="relative max-w-6xl mx-auto px-4 pt-12 md:pt-16 pb-16 grid md:grid-cols-2 gap-10 items-center">
         <div ref={revealRef} className="reveal text-center md:text-left">
-          <span className="inline-block bg-white/10 text-amber-300 text-[11px] font-semibold tracking-wide px-3 py-1.5 rounded-full border border-amber-300/40 mb-4 backdrop-blur-sm">
-            HATRICK_BYTES SCHOOL MANAGEMENT SYSTEM
-          </span>
+         <span className="inline-block bg-white/10 text-amber-300 text-[11px] font-semibold tracking-wide px-3 py-1.5 rounded-full border border-amber-300/40 mb-4 backdrop-blur-sm">
+  ADUMEA SCHOOL MANAGEMENT SYSTEM
+</span>
           <h1 className="text-3xl md:text-5xl font-bold text-white leading-tight mb-4">One Platform. Smarter Schools.</h1>
           <p className="text-blue-50 text-base md:text-lg mb-6 max-w-xl mx-auto md:mx-0">
             Manage your entire school from admission to report card — automate the routine, simplify your
@@ -1023,7 +1023,7 @@ function SiteFooter({ onSelect }) {
             <div className="h-8 w-8 rounded-full bg-amber-400 flex items-center justify-center text-blue-950">
               <School size={16} />
             </div>
-            <span className="font-semibold text-blue-900 text-sm">Hatrick_Bytes School Management System</span>
+           <span className="font-semibold text-blue-900 text-sm">Adumea</span>
           </div>
           <p className="text-xs text-stone-500">One platform for smarter school management.</p>
         </div>

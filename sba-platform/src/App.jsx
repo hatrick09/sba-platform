@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   School,
@@ -30,7 +30,10 @@ import {
   ListChecks,
   LayoutDashboard,
   BookOpen,
+  FileText,
+  Bell,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { useAuth } from "./context/AuthContext";
 import AuthScreens, { ResetPasswordScreen } from "./components/AuthScreens";
 import {
@@ -49,6 +52,9 @@ import {
   emptyRecordShape,
   computeStudentPercent,
   getAutoRemarks,
+  deriveAttitudeFromPercent,
+  deriveConductFromAttendance,
+  deriveInterestFromSubjects,
   computePromotionLabel,
   todayISO,
   LEVEL_LABELS,
@@ -58,6 +64,8 @@ import {
   TIMETABLE_DAYS_LIST,
   getSchoolClasses,
   baseClassId,
+  distanceMeters,
+  getCurrentLocation,
 } from "./lib/constants";
 import * as api from "./lib/api";
 import { buildReportEmailHtml, buildAnnouncementEmailHtml, buildFeeStatementEmailHtml } from "./lib/reportEmailTemplate";
@@ -156,7 +164,134 @@ function ProfileSyncScreen({ reloadProfile, signOut }) {
 function Footer() {
   return <footer className="text-center text-xs text-stone-400 py-5">© {new Date().getFullYear()} HATRICK_BYTES TECHNOLOGIES. All rights reserved.</footer>;
 }
+/* ------------------------------------------------------------------ */
+/* Notification bell — shared by admin/teacher and guardian headers     */
+/* ------------------------------------------------------------------ */
 
+function timeAgoShort(dateStr) {
+  const diffMs = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function NotificationBell({ userId, onNavigate, dark = true }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState([]);
+  const [unread, setUnread] = useState(0);
+  const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    const [rows, count] = await Promise.all([api.fetchNotifications(userId), api.fetchUnreadNotificationCount(userId)]);
+    setItems(rows);
+    setUnread(count);
+  }, [userId]);
+
+  useEffect(() => {
+    load();
+    const interval = setInterval(load, 30000);
+    return () => clearInterval(interval);
+  }, [load]);
+
+  useEffect(() => {
+    const onClickOutside = (e) => {
+      if (
+        btnRef.current && !btnRef.current.contains(e.target) &&
+        menuRef.current && !menuRef.current.contains(e.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onClickOutside);
+    return () => document.removeEventListener("mousedown", onClickOutside);
+  }, []);
+
+  const toggleOpen = () => {
+    if (!open && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      setMenuPos({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
+    }
+    setOpen((o) => !o);
+  };
+
+  const openItem = async (n) => {
+    if (!n.is_read) {
+      await api.markNotificationRead(n.id);
+      setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
+      setUnread((c) => Math.max(0, c - 1));
+    }
+    if (n.link_tab && onNavigate) onNavigate(n.link_tab);
+    setOpen(false);
+  };
+
+  const markAll = async () => {
+    await api.markAllNotificationsRead(userId);
+    setItems((prev) => prev.map((x) => ({ ...x, is_read: true })));
+    setUnread(0);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        ref={btnRef}
+        onClick={toggleOpen}
+        className={`relative p-1.5 rounded-full ${dark ? "text-blue-200 hover:text-white hover:bg-white/10" : "text-stone-500 hover:bg-stone-100"}`}
+        aria-label="Notifications"
+      >
+        <Bell size={18} />
+        {unread > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[9px] font-bold rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="animate-expandIn fixed w-80 max-w-[85vw] bg-white rounded-lg shadow-2xl border border-stone-200 z-[9999] text-stone-800"
+            style={{ top: menuPos.top, right: menuPos.right }}
+          >
+            <div className="flex items-center justify-between px-3 py-2 border-b border-stone-100">
+              <span className="font-semibold text-sm">Notifications</span>
+              {unread > 0 && (
+                <button onClick={markAll} className="text-xs text-blue-700 hover:underline">
+                  Mark all read
+                </button>
+              )}
+            </div>
+            <div className="max-h-80 overflow-y-auto">
+              {items.length === 0 ? (
+                <p className="text-xs text-stone-400 px-3 py-4 text-center">No notifications yet.</p>
+              ) : (
+                items.map((n) => (
+                  <button
+                    key={n.id}
+                    onClick={() => openItem(n)}
+                    className={`w-full text-left px-3 py-2.5 border-b border-stone-50 hover:bg-stone-50 flex gap-2 ${!n.is_read ? "bg-blue-50/50" : ""}`}
+                  >
+                    <span className={`mt-1 h-2 w-2 rounded-full flex-shrink-0 ${!n.is_read ? "bg-blue-600" : "bg-transparent"}`} />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-stone-800 truncate">{n.title}</span>
+                      {n.body && <span className="block text-xs text-stone-500 mt-0.5 line-clamp-2">{n.body}</span>}
+                      <span className="block text-[10px] text-stone-400 mt-1">{timeAgoShort(n.created_at)}</span>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
 /* ------------------------------------------------------------------ */
 /* Guardian / parent dashboard                                          */
 /* ------------------------------------------------------------------ */
@@ -225,9 +360,12 @@ const [homeworkList, setHomeworkList] = useState([]);
             <h1 className="font-semibold leading-tight">Parent Dashboard</h1>
             <p className="text-xs text-blue-300">{profile.full_name}</p>
           </div>
-          <button onClick={signOut} className="text-xs text-blue-200 hover:text-white flex items-center gap-1">
-            <LogOut size={14} /> Sign out
-          </button>
+         <div className="flex items-center gap-3">
+  <NotificationBell userId={profile.id} />
+  <button onClick={signOut} className="text-xs text-blue-200 hover:text-white flex items-center gap-1">
+    <LogOut size={14} /> Sign out
+  </button>
+</div>
         </div>
       </header>
 
@@ -703,20 +841,21 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
   }, [isAdmin, myClassIds, schoolClasses]);
 
   const tabs = [
-    isAdmin && { id: "overview", label: "Dashboard", icon: LayoutDashboard },
+    { id: "overview", label: "Dashboard", icon: LayoutDashboard },
     isAdmin && { id: "setup", label: "Setup", icon: Settings },
-    isAdmin && { id: "teachers", label: "Teachers", icon: UserCog },
+   isAdmin && { id: "teachers", label: "Staff", icon: UserCog },
     isAdmin && { id: "fees", label: "Fees", icon: DollarSign },
     isAdmin && { id: "admissions", label: "Admissions", icon: UserPlus },
     isAdmin && { id: "billing", label: "Billing", icon: CreditCard },
     isAdmin && { id: "teacherAttendance", label: "Teacher Attendance", icon: UserCheck },
     { id: "students", label: "Students", icon: Users },
     isAdmin && { id: "pastStudents", label: "Past Students", icon: GraduationCap },
-    { id: "attendance", label: "Attendance", icon: CalendarCheck },
+    { id: "attendance", label: "Students Register", icon: CalendarCheck },
     { id: "announcements", label: "Announcements", icon: Megaphone },
     { id: "homework", label: "Homework", icon: BookOpen },
+    { id: "lessonNotes", label: "Lesson Notes", icon: FileText },
     { id: "timetable", label: "Timetable", icon: Clock },
-    { id: "sba", label: "Assessments", icon: ListChecks },
+    { id: "sba", label: "Class Assessment Scores", icon: ListChecks },
     { id: "scores", label: "SBA", icon: ClipboardList },
     { id: "progress", label: "Progress", icon: TrendingUp },
     { id: "mock", label: "Mock (BECE)", icon: BarChart3 },
@@ -769,11 +908,14 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
 </p>
             </div>
           </div>
-          <button onClick={signOut} className="text-xs text-blue-200 hover:text-white flex items-center gap-1">
-            <LogOut size={14} /> Sign out
-          </button>
-          <button
-            className="md:hidden text-white p-1 -mr-1"
+         <div className="flex items-center gap-3">
+  <NotificationBell userId={profile.id} onNavigate={(tab) => setActiveTab(tab)} />
+  <button onClick={signOut} className="text-xs text-blue-200 hover:text-white flex items-center gap-1">
+    <LogOut size={14} /> Sign out
+  </button>
+</div>
+<button
+  className="md:hidden text-white p-1 -mr-1"
             onClick={() => setMobileNavOpen((o) => !o)}
             aria-label="Toggle menu"
           >
@@ -838,7 +980,7 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
           <ExpiredAccessNotice isAdmin={isAdmin} onGoToBilling={() => setActiveTab("billing")} />
         ) : (
           <div key={activeTab} className="animate-tabFade">
-            {activeTab === "overview" && isAdmin && <OverviewTab school={school} showToast={showToast} />}
+            {activeTab === "overview" && <OverviewTab school={school} showToast={showToast} />}
             {activeTab === "setup" && isAdmin && <SetupTab school={school} refreshSchool={refreshSchool} showToast={showToast} />}
             {activeTab === "teachers" && isAdmin && <TeachersTab school={school} showToast={showToast} />}
             {activeTab === "fees" && isAdmin && <FeesTab school={school} classes={schoolClasses} plans={billingPlans} showToast={showToast} />}
@@ -858,7 +1000,9 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
             {activeTab === "homework" && (
   <HomeworkTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
 )}
-
+{activeTab === "lessonNotes" && (
+  <LessonNotesTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
+)}
             {activeTab === "timetable" && <TimetableTab school={school} classes={availableClasses} isAdmin={isAdmin} showToast={showToast} />}
             {activeTab === "sba" && (
               <SbaTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
@@ -1233,26 +1377,24 @@ function OverviewTab({ school, showToast }) {
       </section>
 
       <section className="grid md:grid-cols-2 gap-4">
-        <div className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
-          <h3 className="font-semibold text-stone-800 mb-3 text-sm">Enrollment by level</h3>
-          <div className="space-y-2.5">
-            {Object.entries(LEVEL_LABELS).map(([lvl, label]) => {
-              const count = enrollmentByLevel[lvl] || 0;
-              const pct = (count / maxLevelCount) * 100;
-              return (
-                <div key={lvl}>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-stone-600">{label}</span>
-                    <span className="font-medium text-stone-700">{count}</span>
-                  </div>
-                  <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-blue-700 rounded-full" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
+       <div className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+  <h3 className="font-semibold text-stone-800 mb-3 text-sm">Enrollment by level</h3>
+  <div className="flex items-end justify-between gap-3 h-40 px-1">
+    {Object.entries(LEVEL_LABELS).map(([lvl, label]) => {
+      const count = enrollmentByLevel[lvl] || 0;
+      const pct = Math.max(4, (count / maxLevelCount) * 100);
+      return (
+        <div key={lvl} className="flex-1 flex flex-col items-center h-full justify-end">
+          <span className="text-xs font-semibold text-blue-900 mb-1">{count}</span>
+          <div className="w-full bg-stone-100 rounded-t-md overflow-hidden flex items-end" style={{ height: "100%" }}>
+            <div className="w-full bg-blue-700 rounded-t-md transition-all" style={{ height: `${pct}%` }} />
           </div>
+          <span className="text-[10px] text-stone-500 mt-1.5 text-center leading-tight">{label}</span>
         </div>
+      );
+    })}
+  </div>
+</div>
 
         <div className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
           <h3 className="font-semibold text-stone-800 mb-3 text-sm">Recent activity</h3>
@@ -1304,6 +1446,13 @@ function SetupTab({ school, refreshSchool, showToast }) {
   const [saving, setSaving] = useState(false);
   const [uploadingCrest, setUploadingCrest] = useState(false);
   const [code, setCode] = useState(school.school_code);
+  const [locLat, setLocLat] = useState(school.location_lat ?? "");
+const [locLng, setLocLng] = useState(school.location_lng ?? "");
+const [geofenceRadius, setGeofenceRadius] = useState(school.geofence_radius_m ?? 150);
+const [locatingSchool, setLocatingSchool] = useState(false);
+const [savingLocation, setSavingLocation] = useState(false);
+const [conductAutofillMode, setConductAutofillMode] = useState(school.conduct_autofill_mode || "manual");
+const [savingConductMode, setSavingConductMode] = useState(false);
 
   const saveDetails = async (e) => {
     e.preventDefault();
@@ -1331,7 +1480,18 @@ function SetupTab({ school, refreshSchool, showToast }) {
       setSaving(false);
     }
   };
-
+const saveConductMode = async () => {
+  setSavingConductMode(true);
+  try {
+    await api.updateSchool(school.id, { conduct_autofill_mode: conductAutofillMode });
+    await refreshSchool();
+    showToast("Saved");
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    setSavingConductMode(false);
+  }
+};
   const addSubject = (classId) => {
     const val = (newSubject[classId] || "").trim();
     if (!val) return;
@@ -1401,6 +1561,37 @@ function SetupTab({ school, refreshSchool, showToast }) {
       setUploadingCrest(false);
     }
   };
+  const captureSchoolLocation = async () => {
+  setLocatingSchool(true);
+  try {
+    const loc = await getCurrentLocation();
+    if (!loc) {
+      alert("Couldn't get your current location. Make sure location access is allowed for this site, then try again while standing at the school.");
+      return;
+    }
+    setLocLat(loc.lat);
+    setLocLng(loc.lng);
+  } finally {
+    setLocatingSchool(false);
+  }
+};
+
+const saveLocation = async () => {
+  setSavingLocation(true);
+  try {
+    await api.updateSchool(school.id, {
+      location_lat: locLat === "" ? null : Number(locLat),
+      location_lng: locLng === "" ? null : Number(locLng),
+      geofence_radius_m: Number(geofenceRadius) || 150,
+    });
+    await refreshSchool();
+    showToast("Attendance location saved");
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    setSavingLocation(false);
+  }
+};
 
   return (
     <div className="space-y-6">
@@ -1666,6 +1857,77 @@ function SetupTab({ school, refreshSchool, showToast }) {
           {savingStreams ? "Saving…" : "Save streams"}
         </button>
       </section>
+      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+  <h2 className="font-semibold text-stone-800 mb-1">Attitude, Interest & Conduct defaults</h2>
+  <p className="text-xs text-stone-500 mb-3">
+    None of these can read a pupil's actual personality — every suggestion below is a starting point a teacher
+    reviews and clicks to accept, never written automatically without approval. Choose whichever helps your
+    teachers work fastest; they can always type a different value by hand regardless of this setting.
+  </p>
+  <div className="space-y-2 mb-3">
+    <label className="flex items-start gap-2 text-sm cursor-pointer">
+      <input type="radio" className="mt-1" checked={conductAutofillMode === "manual"} onChange={() => setConductAutofillMode("manual")} />
+      <span>
+        <strong>Manual entry</strong> — no suggestions, teachers pick every value themselves (safest, slowest).
+      </span>
+    </label>
+    <label className="flex items-start gap-2 text-sm cursor-pointer">
+      <input type="radio" className="mt-1" checked={conductAutofillMode === "carry_forward"} onChange={() => setConductAutofillMode("carry_forward")} />
+      <span>
+        <strong>Carry forward from last term</strong> — suggests whatever was recorded last term for that pupil.
+        Good when traits rarely change term to term. Not available for Term 1 of a new year.
+      </span>
+    </label>
+    <label className="flex items-start gap-2 text-sm cursor-pointer">
+      <input type="radio" className="mt-1" checked={conductAutofillMode === "derived"} onChange={() => setConductAutofillMode("derived")} />
+      <span>
+        <strong>Auto-suggest from performance</strong> — Attitude is guessed from the pupil's average score this
+        term, and Conduct from their attendance rate (mostly useful for flagging possible truancy). This is a rough
+        proxy, not a real assessment — a well-behaved pupil having a hard academic term will get a misleading
+        suggestion, so review these carefully. Interest is suggested from the pupil's clearly-best subject when one stands out (e.g. strong in Mathematics →
+"Mathematics Only"); when no subject clearly stands out, it falls back to last term's recorded interest.
+      </span>
+    </label>
+  </div>
+  <button onClick={saveConductMode} disabled={savingConductMode} className="btn-primary disabled:opacity-50">
+    {savingConductMode ? "Saving…" : "Save"}
+  </button>
+</section>
+
+<section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+  <h2 className="font-semibold text-stone-800 mb-1">Attendance location (geofencing)</h2>
+  <p className="text-xs text-stone-500 mb-3">
+    Set your school's exact location so teacher clock-ins/outs can be checked against it. Anyone clocking in from
+    further than the radius below will be flagged as "Off-site" on the Teacher Attendance tab — this is a strong
+    deterrent and audit trail, not an unbeatable proof of location (phone GPS has some natural margin of error).
+  </p>
+  <div className="grid sm:grid-cols-3 gap-3 mb-3">
+    <Field label="Latitude">
+      <input className="input bg-stone-50" value={locLat} readOnly placeholder="Not set" />
+    </Field>
+    <Field label="Longitude">
+      <input className="input bg-stone-50" value={locLng} readOnly placeholder="Not set" />
+    </Field>
+    <Field label="Allowed radius (meters)">
+      <input type="number" min={20} className="input" value={geofenceRadius} onChange={(e) => setGeofenceRadius(e.target.value)} />
+    </Field>
+  </div>
+  <div className="flex items-center gap-2 flex-wrap">
+    <button type="button" onClick={captureSchoolLocation} disabled={locatingSchool} className="btn-secondary disabled:opacity-50">
+      {locatingSchool ? "Locating…" : "Use my current location"}
+    </button>
+    <button onClick={saveLocation} disabled={savingLocation} className="btn-primary disabled:opacity-50">
+      {savingLocation ? "Saving…" : "Save location"}
+    </button>
+  </div>
+  <p className="text-xs text-stone-400 mt-2">
+    Stand at your school and tap "Use my current location" to capture accurate coordinates, then Save.
+  </p>
+</section>
+
+<StyleHelpers />
+
+      
       <StyleHelpers />
     </div>
   );
@@ -1800,7 +2062,7 @@ function AcademicAssessmentSettings({ school, refreshSchool, showToast }) {
                   type="number"
                   min={0}
                   max={100}
-                  className="input w-20 py-1"
+                  className="input w-24 py-1"
                   value={c.weight}
                   onChange={(e) => updateComponent(i, "weight", e.target.value)}
                 />
@@ -1810,7 +2072,7 @@ function AcademicAssessmentSettings({ school, refreshSchool, showToast }) {
                 <input
                   type="number"
                   min={1}
-                  className="input w-20 py-1"
+                  className="input w-24 py-1"
                   value={c.max_mark}
                   onChange={(e) => updateComponent(i, "max_mark", e.target.value)}
                 />
@@ -1939,7 +2201,7 @@ function TeachersTab({ school, showToast }) {
 
   return (
     <div className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
-      <h2 className="font-semibold text-stone-800 mb-1">Teachers ({teachers.length})</h2>
+      <h2 className="font-semibold text-stone-800 mb-1">Staff ({teachers.length})</h2>
       <p className="text-xs text-stone-500 mb-4">
         Tick the classes each teacher should have access to. Then click "Configure" on a class to choose which
         subjects that teacher can enter scores for, and to set one teacher as the <strong>Class Teacher</strong> —
@@ -2070,12 +2332,30 @@ function AttendanceClockCard({ school, profile, showToast }) {
     load();
   }, [load]);
 
-  const clockIn = async () => {
+ const clockIn = async () => {
     setBusy(true);
     try {
-      const row = await api.checkInTeacher({ schoolId: school.id, teacherId: profile.id, expectedStartTime: school.teacher_expected_start_time });
+      const loc = await getCurrentLocation();
+      let distanceM = null;
+      if (loc && school.location_lat != null && school.location_lng != null) {
+        distanceM = distanceMeters(loc.lat, loc.lng, school.location_lat, school.location_lng);
+      }
+     const row = await api.checkInTeacher({
+        schoolId: school.id,
+        teacherId: profile.id,
+        expectedStartTime: school.teacher_expected_start_time,
+        lat: loc?.lat,
+        lng: loc?.lng,
+        distanceM,
+      });
       setTodayRecord(row);
-      showToast(row.status === "late" ? "Checked in — marked late" : "Checked in");
+      if (!loc) {
+        showToast("Checked in — turn on Location Services to verify you're on-site");
+      } else if (distanceM !== null && school.geofence_radius_m && distanceM > school.geofence_radius_m) {
+        showToast(`Checked in — you seem ${distanceM}m from school`);
+      } else {
+        showToast(row.status === "late" ? "Checked in — marked late" : "Checked in");
+      }
     } catch (err) {
       alert(err.message);
     } finally {
@@ -2086,7 +2366,12 @@ function AttendanceClockCard({ school, profile, showToast }) {
   const clockOut = async () => {
     setBusy(true);
     try {
-      const row = await api.checkOutTeacher({ teacherId: profile.id });
+      const loc = await getCurrentLocation();
+      let distanceM = null;
+      if (loc && school.location_lat != null && school.location_lng != null) {
+        distanceM = distanceMeters(loc.lat, loc.lng, school.location_lat, school.location_lng);
+      }
+      const row = await api.checkOutTeacher({ teacherId: profile.id, lat: loc?.lat, lng: loc?.lng, distanceM });
       setTodayRecord(row);
       showToast("Checked out");
     } catch (err) {
@@ -2095,7 +2380,6 @@ function AttendanceClockCard({ school, profile, showToast }) {
       setBusy(false);
     }
   };
-
   if (loading) return null;
 
   return (
@@ -2167,21 +2451,20 @@ function TeacherAttendanceTab({ school, refreshSchool, showToast }) {
   const [savingSetting, setSavingSetting] = useState(false);
 
   const loadDaily = useCallback(async () => {
-    setLoading(true);
-    const [t, r] = await Promise.all([api.fetchTeachers(school.id), api.fetchTeacherAttendanceForDate(school.id, date)]);
-    setTeachers(t);
-
-    setRecords(r);
-    setLoading(false);
-  }, [school.id, date]);
+  setLoading(true);
+  const [t, a, r] = await Promise.all([api.fetchTeachers(school.id), api.fetchAdmins(school.id), api.fetchTeacherAttendanceForDate(school.id, date)]);
+  setTeachers([...t, ...a]);
+  setRecords(r);
+  setLoading(false);
+}, [school.id, date]);
 
   const loadSummary = useCallback(async () => {
-    setLoading(true);
-    const [t, r] = await Promise.all([api.fetchTeachers(school.id), api.fetchTeacherAttendanceRange(school.id, rangeStart, rangeEnd)]);
-    setTeachers(t);
-    setRecords(r);
-    setLoading(false);
-  }, [school.id, rangeStart, rangeEnd]);
+  setLoading(true);
+  const [t, a, r] = await Promise.all([api.fetchTeachers(school.id), api.fetchAdmins(school.id), api.fetchTeacherAttendanceRange(school.id, rangeStart, rangeEnd)]);
+  setTeachers([...t, ...a]);
+  setRecords(r);
+  setLoading(false);
+}, [school.id, rangeStart, rangeEnd]);
 
   useEffect(() => {
     if (mode === "daily") loadDaily();
@@ -2301,11 +2584,21 @@ function TeacherAttendanceTab({ school, refreshSchool, showToast }) {
                   <div>
                     <div className="text-sm font-medium text-stone-800">{t.full_name || t.email}</div>
                     <div className="text-xs text-stone-500">
-                      {rec?.check_in_time
-                        ? `In: ${new Date(rec.check_in_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                        : "Not checked in"}
-                      {rec?.check_out_time && ` · Out: ${new Date(rec.check_out_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
-                    </div>
+  {rec?.check_in_time
+    ? `In: ${new Date(rec.check_in_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : "Not checked in"}
+  {rec?.check_out_time && ` · Out: ${new Date(rec.check_out_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+  {rec?.check_in_distance_m != null && school.geofence_radius_m && (
+    rec.check_in_distance_m > school.geofence_radius_m ? (
+      <span className="ml-2 text-red-600 font-medium">⚠ {rec.check_in_distance_m}m from school</span>
+    ) : (
+      <span className="ml-2 text-blue-700">✓ On-site</span>
+    )
+  )}
+  {rec?.check_in_time && rec?.check_in_distance_m == null && (
+    <span className="ml-2 text-stone-400">location unavailable</span>
+  )}
+</div>
                   </div>
                   <div className="flex items-center gap-2">
                     {rec && (
@@ -2413,6 +2706,7 @@ function TeacherAttendanceTab({ school, refreshSchool, showToast }) {
                           <th className="p-1.5 border border-blue-900 text-center">Time In</th>
                           <th className="p-1.5 border border-blue-900 text-center">Time Out</th>
                           <th className="p-1.5 border border-blue-900 text-center">Status</th>
+                          <th className="p-1.5 border border-blue-900 text-center">Location</th>
                           <th className="p-1.5 border border-blue-900 text-center">Signature</th>
                         </tr>
                       </thead>
@@ -2426,9 +2720,16 @@ function TeacherAttendanceTab({ school, refreshSchool, showToast }) {
                             <td className="p-1.5 border border-stone-300 text-center">
                               {r.check_out_time ? new Date(r.check_out_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}
                             </td>
-                            <td className="p-1.5 border border-stone-300 text-center capitalize">{r.status}</td>
-                            <td className="p-1.5 border border-stone-300 text-center">
-                              {r.teacher?.signature_url ? (
+                           <td className="p-1.5 border border-stone-300 text-center capitalize">{r.status}</td>
+<td className="p-1.5 border border-stone-300 text-center">
+  {r.check_in_distance_m == null
+    ? "—"
+    : r.check_in_distance_m > (school.geofence_radius_m || 150)
+    ? `⚠ ${r.check_in_distance_m}m away`
+    : "On-site"}
+</td>
+<td className="p-1.5 border border-stone-300 text-center">
+  {r.teacher?.signature_url ? (
                                 <img src={r.teacher.signature_url} alt="Signature" className="h-6 mx-auto object-contain" />
                               ) : (
                                 <span className="text-stone-300">—</span>
@@ -3379,6 +3680,7 @@ function BulkAdmissionsTable({ school, schoolClasses, prefix, refreshSchool, sho
   );
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(null); // { total, results: [] }
+  const [importing, setImporting] = useState(false);
 
   const updateRow = (idx, field, value) => {
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
@@ -3409,6 +3711,67 @@ function BulkAdmissionsTable({ school, schoolClasses, prefix, refreshSchool, sho
     setPasteText("");
     showToast(`Loaded ${parsed.length} row(s) — review below before admitting`);
   };
+  const toISODate = (val) => {
+  if (!val) return "";
+  if (val instanceof Date && !isNaN(val)) return val.toISOString().slice(0, 10);
+  return parseLooseDate(String(val)) || "";
+};
+
+const downloadTemplate = () => {
+  const wsData = [
+    ["Name", "Gender", "Date of birth", "Class", "Guardian name", "Guardian phone", "Guardian email"],
+    ["Ama Owusu", "F", "12/05/2015", schoolClasses[0]?.name || "Basic 1", "Kofi Owusu", "0244000000", "kofi@example.com"],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Admissions");
+  XLSX.writeFile(wb, "admission-template.xlsx");
+};
+
+const importExcel = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  setImporting(true);
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+    let parsed = raw
+      .filter((r) => r.some((cell) => String(cell).trim() !== ""))
+      .map((cols) => {
+        const [name = "", gender = "", dob = "", className = "", guardianName = "", guardianPhone = "", guardianEmail = ""] = cols;
+        const matchedClass = schoolClasses.find((c) => c.name.toLowerCase() === String(className).trim().toLowerCase());
+        return {
+          name: String(name).trim(),
+          gender: parseLooseGender(String(gender)),
+          dob: toISODate(dob),
+          classId: matchedClass?.id || schoolClasses[0]?.id || "",
+          guardianName: String(guardianName).trim(),
+          guardianPhone: String(guardianPhone).trim(),
+          guardianEmail: String(guardianEmail).trim(),
+        };
+      })
+      .filter((r) => r.name);
+
+    // Skip an obvious header row, same as the paste-from-spreadsheet flow
+    if (parsed[0] && /name/i.test(parsed[0].name)) parsed = parsed.slice(1);
+
+    if (parsed.length === 0) {
+      alert("No pupil rows were found in that file. Make sure the column order is: Name, Gender, Date of birth, Class, Guardian name, Guardian phone, Guardian email.");
+      return;
+    }
+
+    setRows(parsed);
+    showToast(`Loaded ${parsed.length} row(s) from file — review below before admitting`);
+  } catch (err) {
+    alert("Couldn't read that file. Make sure it's a valid .xlsx or .xls file.");
+  } finally {
+    setImporting(false);
+    e.target.value = "";
+  }
+};
 
   const filledRows = rows.filter((r) => r.name.trim());
   const previewNumbers = useMemo(() => {
@@ -3440,6 +3803,17 @@ function BulkAdmissionsTable({ school, schoolClasses, prefix, refreshSchool, sho
           guardianEmail: row.guardianEmail,
           admissionDetails: { guardianName: row.guardianName, guardianPhone: row.guardianPhone },
         });
+        const classTeacherIds = await api.fetchTeacherIdsForClass(school.id, row.classId);
+        await api.createNotifications(
+          classTeacherIds.map((tid) => ({
+            school_id: school.id,
+            user_id: tid,
+            type: "admission",
+            title: `${row.name} was admitted to your class`,
+            body: null,
+            link_tab: "students",
+          }))
+        );
         setProgress((prev) => ({ ...prev, results: [...prev.results, { name: row.name, status: "ok", admissionNo: student.admission_no }] }));
       } catch (err) {
         setProgress((prev) => ({ ...prev, results: [...prev.results, { name: row.name, status: "failed", error: err.message }] }));
@@ -3453,7 +3827,26 @@ function BulkAdmissionsTable({ school, schoolClasses, prefix, refreshSchool, sho
 
   return (
     <div className="space-y-4">
-      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+        <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+  <h2 className="font-semibold text-stone-800 mb-1">Import from Excel</h2>
+  <p className="text-xs text-stone-500 mb-3">
+    Already have pupil details in an Excel file? Upload it directly — columns should be in this order:{" "}
+    <strong>Name, Gender, Date of birth, Class, Guardian name, Guardian phone, Guardian email</strong>. Not sure of
+    the format? Download the template below and fill it in.
+  </p>
+  <div className="flex items-center gap-3 flex-wrap">
+    <button type="button" onClick={downloadTemplate} className="btn-secondary text-xs">
+      Download Excel template
+    </button>
+    <label className="btn-primary text-xs cursor-pointer">
+      {importing ? "Reading file…" : "Import Excel file"}
+      <input type="file" accept=".xlsx,.xls" className="hidden" onChange={importExcel} disabled={importing} />
+    </label>
+  </div>
+</section>
+
+<section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+  <h2 className="font-semibold text-stone-800 mb-1">Paste from a spreadsheet</h2>
         <h2 className="font-semibold text-stone-800 mb-1">Paste from a spreadsheet</h2>
         <p className="text-xs text-stone-500 mb-2">
           Copy columns from Excel/Google Sheets in this order — <strong>Name, Gender, Date of birth, Class, Guardian name,
@@ -3633,6 +4026,17 @@ function DetailedAdmissionForm({ school, schoolClasses, refreshSchool, showToast
         guardianEmail: form.guardianEmail,
         admissionDetails,
       });
+      const classTeacherIds = await api.fetchTeacherIdsForClass(school.id, form.classId);
+      await api.createNotifications(
+        classTeacherIds.map((tid) => ({
+          school_id: school.id,
+          user_id: tid,
+          type: "admission",
+          title: `${form.name} was admitted to your class`,
+          body: null,
+          link_tab: "students",
+        }))
+      );
       setLastAdmitted(student);
       setForm({ ...emptyForm, classId: form.classId });
       await refreshSchool();
@@ -4596,14 +5000,14 @@ const totalGirls = students.filter((s) => s.gender === "F").length;
 /* ------------------------------------------------------------------ */
 /* Parent communication (announcements)                                 */
 /* ------------------------------------------------------------------ */
-
 function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast }) {
   const [myClassTeacherClasses, setMyClassTeacherClasses] = useState([]);
+  const [audience, setAudience] = useState("guardians"); // 'guardians' | 'staff'
   const [target, setTarget] = useState(isAdmin ? "whole" : "");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
-  const [sendRun, setSendRun] = useState(null); // { total, results: [] }
+  const [sendRun, setSendRun] = useState(null);
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
 
@@ -4612,9 +5016,10 @@ function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast 
       api.fetchTeacherClasses(school.id).then((rows) => {
         const mine = rows.filter((r) => r.teacher_id === profile.id && r.is_class_teacher).map((r) => r.class_id);
         setMyClassTeacherClasses(mine);
-        if (mine.length > 0) setTarget(mine[0]);
+        if (audience === "guardians" && mine.length > 0) setTarget(mine[0]);
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin, profile.id, school.id]);
 
   const loadHistory = useCallback(async () => {
@@ -4630,55 +5035,117 @@ function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast 
 
   const targetOptions = isAdmin ? [{ id: "whole", name: "Whole school" }, ...classes] : classes.filter((c) => myClassTeacherClasses.includes(c.id));
 
+  const switchAudience = (a) => {
+    setAudience(a);
+    if (a === "staff") setTarget("staff");
+    else setTarget(isAdmin ? "whole" : myClassTeacherClasses[0] || "");
+  };
+
   const send = async () => {
-    if (!title.trim() || !body.trim() || !target) return;
-    if (!api.schoolCanSendEmail(school, plans)) {
-      alert("Emailing guardians isn't included in your current plan. Upgrade from the Billing tab to enable this.");
-      return;
-    }
-    if (!confirm(`Send this announcement to guardians ${target === "whole" ? "across the whole school" : `in ${classes.find((c) => c.id === target)?.name}`}?`))
-      return;
+    if (!title.trim() || !body.trim()) return;
 
-    setSending(true);
-    try {
-      const allStudents = await api.fetchStudents(school.id);
-      const scoped = target === "whole" ? allStudents : allStudents.filter((s) => s.class_id === target);
-      const recipients = scoped.filter((s) => s.guardian_email);
-
-      if (recipients.length === 0) {
-        alert("No guardians with an email on file for this audience.");
-        setSending(false);
+    if (audience === "guardians") {
+      if (!target) return;
+      if (!api.schoolCanSendEmail(school, plans)) {
+        alert("Emailing guardians isn't included in your current plan. Upgrade from the Billing tab to enable this.");
         return;
       }
+      if (!confirm(`Send this announcement to guardians ${target === "whole" ? "across the whole school" : `in ${classes.find((c) => c.id === target)?.name}`}?`))
+        return;
 
-      setSendRun({ total: recipients.length, results: [] });
-      for (const s of recipients) {
-        try {
-          const html = buildAnnouncementEmailHtml({ school, title, body, studentName: s.name });
-          await api.sendReportEmail({ to: s.guardian_email, subject: title, html });
-          setSendRun((prev) => ({ ...prev, results: [...prev.results, { name: s.name, status: "sent" }] }));
-        } catch (err) {
-          setSendRun((prev) => ({ ...prev, results: [...prev.results, { name: s.name, status: "failed", error: err.message }] }));
+      setSending(true);
+      try {
+        const allStudents = await api.fetchStudents(school.id);
+        const scoped = target === "whole" ? allStudents : allStudents.filter((s) => s.class_id === target);
+        const recipients = scoped.filter((s) => s.guardian_email);
+
+        if (recipients.length === 0) {
+          alert("No guardians with an email on file for this audience.");
+          setSending(false);
+          return;
         }
-        await new Promise((r) => setTimeout(r, 300));
-      }
 
-      await api.addAnnouncement({
-        school_id: school.id,
-        class_id: target === "whole" ? null : target,
-        title,
-        body,
-        created_by: profile.id,
-        recipient_count: recipients.length,
-      });
-      setTitle("");
-      setBody("");
-      showToast("Announcement sent");
-      await loadHistory();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setSending(false);
+        setSendRun({ total: recipients.length, results: [] });
+        for (const s of recipients) {
+          try {
+            const html = buildAnnouncementEmailHtml({ school, title, body, studentName: s.name });
+            await api.sendReportEmail({ to: s.guardian_email, subject: title, html });
+            setSendRun((prev) => ({ ...prev, results: [...prev.results, { name: s.name, status: "sent" }] }));
+          } catch (err) {
+            setSendRun((prev) => ({ ...prev, results: [...prev.results, { name: s.name, status: "failed", error: err.message }] }));
+          }
+          await new Promise((r) => setTimeout(r, 300));
+        }
+
+        await api.addAnnouncement({
+          school_id: school.id,
+          class_id: target === "whole" ? null : target,
+          title,
+          body,
+          created_by: profile.id,
+          recipient_count: recipients.length,
+          audience: "guardians",
+        });
+
+        const guardianIds = await api.fetchGuardianIdsForClass(school.id, target === "whole" ? null : target);
+        await api.createNotifications(
+          guardianIds.map((gid) => ({
+            school_id: school.id,
+            user_id: gid,
+            type: "announcement",
+            title: `New announcement: ${title}`,
+            body: body.slice(0, 140),
+            link_tab: null,
+          }))
+        );
+
+        setTitle("");
+        setBody("");
+        showToast("Announcement sent");
+        await loadHistory();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        setSending(false);
+      }
+    } else {
+      // Staff announcement — no email, in-app notification only, visible to every teacher and admin.
+      if (!confirm("Send this announcement to all staff (teachers and admins)?")) return;
+      setSending(true);
+      try {
+        const [teachers, admins] = await Promise.all([api.fetchTeachers(school.id), api.fetchAdmins(school.id)]);
+        const staffIds = [...teachers, ...admins].map((p) => p.id).filter((id) => id !== profile.id);
+
+        await api.addAnnouncement({
+          school_id: school.id,
+          class_id: null,
+          title,
+          body,
+          created_by: profile.id,
+          recipient_count: staffIds.length,
+          audience: "staff",
+        });
+
+        await api.createNotifications(
+          staffIds.map((uid) => ({
+            school_id: school.id,
+            user_id: uid,
+            type: "staff_announcement",
+            title: `Staff announcement: ${title}`,
+            body: body.slice(0, 140),
+            link_tab: "announcements",
+          }))
+        );
+
+        setTitle("");
+        setBody("");
+        showToast("Sent to staff");
+        await loadHistory();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        setSending(false);
+      }
     }
   };
 
@@ -4697,24 +5164,35 @@ function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast 
       <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
         <h2 className="font-semibold text-stone-800 mb-1">New announcement</h2>
         <p className="text-xs text-stone-500 mb-3">
-          Sent by email to every guardian with an email on file for the chosen audience. SMS isn't set up yet — ask
-          for it once you've picked a Ghana SMS provider and it can be added.
+          Send to parents/guardians by email, or post an internal announcement visible only to teachers and admins.
         </p>
-        {targetOptions.length === 0 ? (
+
+        <div className="flex gap-2 mb-3">
+          <button onClick={() => switchAudience("guardians")} className={audience === "guardians" ? "btn-primary" : "btn-secondary"}>
+            Guardians
+          </button>
+          <button onClick={() => switchAudience("staff")} className={audience === "staff" ? "btn-primary" : "btn-secondary"}>
+            Staff only
+          </button>
+        </div>
+
+        {audience === "guardians" && targetOptions.length === 0 ? (
           <p className="text-sm text-stone-400">
-            You're not set as the Class Teacher for any class yet, so you can't send announcements. Ask your admin to assign you.
+            You're not set as the Class Teacher for any class yet, so you can't send guardian announcements. Ask your admin to assign you, or switch to "Staff only" above.
           </p>
         ) : (
           <div className="space-y-3">
-            <Field label="Send to">
-              <select className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
-                {targetOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            {audience === "guardians" && (
+              <Field label="Send to">
+                <select className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+                  {targetOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label="Title">
               <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Mid-term break reminder" />
             </Field>
@@ -4722,7 +5200,7 @@ function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast 
               <textarea className="input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write your announcement..." />
             </Field>
             <button onClick={send} disabled={sending || !title.trim() || !body.trim()} className="btn-primary flex items-center gap-2 disabled:opacity-50">
-              <Megaphone size={16} /> {sending ? "Sending…" : "Send announcement"}
+              <Megaphone size={16} /> {sending ? "Sending…" : audience === "staff" ? "Send to staff" : "Send announcement"}
             </button>
           </div>
         )}
@@ -4740,10 +5218,19 @@ function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast 
               <div key={a.id} className="border border-stone-200 rounded-md p-3">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div>
-                    <p className="font-medium text-sm text-stone-800">{a.title}</p>
+                    <p className="font-medium text-sm text-stone-800 flex items-center gap-2">
+                      {a.title}
+                      {a.audience === "staff" && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">STAFF</span>
+                      )}
+                    </p>
                     <p className="text-xs text-stone-500">
-                      {a.class_id ? classes.find((c) => c.id === a.class_id)?.name || a.class_id : "Whole school"} ·{" "}
-                      {new Date(a.created_at).toLocaleDateString()} · sent to {a.recipient_count}
+                      {a.audience === "staff"
+                        ? "All staff"
+                        : a.class_id
+                        ? classes.find((c) => c.id === a.class_id)?.name || a.class_id
+                        : "Whole school"}{" "}
+                      · {new Date(a.created_at).toLocaleDateString()} · sent to {a.recipient_count}
                     </p>
                   </div>
                   {(isAdmin || a.created_by === profile.id) && (
@@ -4870,6 +5357,19 @@ if (mediaFile) {
         media_url: mediaUrl,
         media_type: mediaType,
       });
+
+      const guardianIds = await api.fetchGuardianIdsForClass(school.id, classId);
+      await api.createNotifications(
+        guardianIds.map((gid) => ({
+          school_id: school.id,
+          user_id: gid,
+          type: "homework",
+          title: `New homework: ${title.trim()}`,
+          body: description.trim().slice(0, 140) || null,
+          link_tab: "homework",
+        }))
+      );
+
       showToast("Homework posted");
       resetForm();
       await load();
@@ -4970,7 +5470,431 @@ if (mediaFile) {
     </div>
   );
 }
+/* ------------------------------------------------------------------ */
+/* Lesson Notes — teachers submit weekly lesson notes and termly        */
+/* schemes of learning; admin vets each with optional feedback.         */
+/* ------------------------------------------------------------------ */
 
+function LessonNotesTab({ school, classes, profile, isAdmin, showToast }) {
+  return isAdmin ? (
+    <LessonNotesAdminView school={school} classes={classes} profile={profile} showToast={showToast} />
+  ) : (
+    <LessonNotesTeacherView school={school} classes={classes} profile={profile} showToast={showToast} />
+  );
+}
+
+function statusBadge(status) {
+  if (status === "vetted")
+    return <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700">Vetted</span>;
+  if (status === "needs_revision")
+    return <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-red-50 text-red-700">Needs Revision</span>;
+  return <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-50 text-amber-700">Pending Review</span>;
+}
+
+function LessonNotesTeacherView({ school, classes, profile, showToast }) {
+  const [classId, setClassId] = useState(classes[0]?.id || "");
+  const [subject, setSubject] = useState("");
+  const [noteType, setNoteType] = useState("weekly");
+  const [weekStart, setWeekStart] = useState("");
+  const [term, setTerm] = useState(school.current_term);
+  const [academicYear, setAcademicYear] = useState(school.academic_year);
+  const [title, setTitle] = useState("");
+  const [file, setFile] = useState(null);
+  const [posting, setPosting] = useState(false);
+  const [list, setList] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const rows = await api.fetchLessonNotesForTeacher(school.id, profile.id);
+    setList(rows);
+    setLoading(false);
+  }, [school.id, profile.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const resetForm = () => {
+    setSubject("");
+    setTitle("");
+    setWeekStart("");
+    setFile(null);
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!title.trim() || !classId || !file) {
+      alert("Please choose a class, add a title, and attach a file.");
+      return;
+    }
+    setPosting(true);
+    try {
+      const ext = api.fileExt(file);
+      const path = `${school.id}/${profile.id}/${Date.now()}.${ext}`;
+      const fileUrl = await api.uploadFile("lesson-notes", path, file);
+      await api.addLessonNote({
+        school_id: school.id,
+        teacher_id: profile.id,
+        class_id: classId,
+        subject: subject.trim() || null,
+        note_type: noteType,
+        week_start: noteType === "weekly" ? weekStart || null : null,
+        term: noteType === "scheme" ? term : null,
+        academic_year: noteType === "scheme" ? academicYear : null,
+        title: title.trim(),
+        file_url: fileUrl,
+        status: "pending",
+      });
+
+      const admins = await api.fetchAdmins(school.id);
+      await api.createNotifications(
+        admins.map((a) => ({
+          school_id: school.id,
+          user_id: a.id,
+          type: "lesson_note",
+          title: `${profile.full_name || "A teacher"} submitted lesson notes for vetting`,
+          body: title.trim(),
+          link_tab: "lessonNotes",
+        }))
+      );
+
+      showToast("Submitted for vetting");
+      resetForm();
+      await load();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const remove = async (id) => {
+    if (!confirm("Delete this submission?")) return;
+    try {
+      await api.deleteLessonNote(id);
+      await load();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+        <h2 className="font-semibold text-stone-800 mb-1">Submit lesson notes</h2>
+        <p className="text-xs text-stone-500 mb-3">
+          Upload your weekly lesson notes or termly scheme of learning here for your head teacher/admin to vet.
+        </p>
+        <form onSubmit={submit} className="space-y-3">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Class">
+              <select className="input" value={classId} onChange={(e) => setClassId(e.target.value)}>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Subject (optional)">
+              <input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Mathematics" />
+            </Field>
+          </div>
+
+          <Field label="Type">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setNoteType("weekly")}
+                className={noteType === "weekly" ? "btn-primary" : "btn-secondary"}
+              >
+                Weekly Lesson Notes
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoteType("scheme")}
+                className={noteType === "scheme" ? "btn-primary" : "btn-secondary"}
+              >
+                Termly Scheme of Learning
+              </button>
+            </div>
+          </Field>
+
+          {noteType === "weekly" ? (
+            <Field label="Week starting">
+              <input type="date" className="input" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} />
+            </Field>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Term">
+                <select className="input" value={term} onChange={(e) => setTerm(e.target.value)}>
+                  {TERMS.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Academic year">
+                <input className="input" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} />
+              </Field>
+            </div>
+          )}
+
+          <Field label="Title">
+            <input
+              className="input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={noteType === "weekly" ? "e.g. Week 5 Lesson Notes" : "e.g. Term 1 Scheme of Learning"}
+              required
+            />
+          </Field>
+
+          <Field label="Attach file (PDF, Word document, or photo of your notes)">
+            <input type="file" accept=".pdf,.doc,.docx,image/*" className="input" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
+          </Field>
+
+          <button type="submit" disabled={posting} className="btn-primary disabled:opacity-50">
+            {posting ? "Submitting…" : "Submit for vetting"}
+          </button>
+        </form>
+      </section>
+
+      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+        <h2 className="font-semibold text-stone-800 mb-3">My submissions</h2>
+        {loading ? (
+          <p className="text-stone-400 text-sm">Loading…</p>
+        ) : list.length === 0 ? (
+          <p className="text-stone-400 text-sm">You haven't submitted anything yet.</p>
+        ) : (
+          <div className="space-y-3">
+            {list.map((n) => (
+              <div key={n.id} className="border border-stone-200 rounded-md p-3">
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
+                  <p className="font-medium text-sm text-stone-800">{n.title}</p>
+                  {statusBadge(n.status)}
+                </div>
+                <p className="text-xs text-stone-500 mb-2">
+                  {classes.find((c) => c.id === n.class_id)?.name || n.class_id}
+                  {n.subject && ` · ${n.subject}`} ·{" "}
+                  {n.note_type === "weekly" ? `Week of ${n.week_start || "—"}` : `${n.term} · ${n.academic_year}`} ·{" "}
+                  {new Date(n.created_at).toLocaleDateString()}
+                </p>
+                <a href={n.file_url} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline text-xs">
+                  View file
+                </a>
+                {n.status === "needs_revision" && n.admin_feedback && (
+                  <div className="mt-2 bg-red-50 border border-red-200 rounded-md px-3 py-2 text-xs text-red-700">
+                    <strong>Feedback:</strong> {n.admin_feedback}
+                  </div>
+                )}
+                {n.status === "vetted" && n.admin_feedback && (
+                  <div className="mt-2 bg-blue-50 border border-blue-200 rounded-md px-3 py-2 text-xs text-blue-700">
+                    <strong>Feedback:</strong> {n.admin_feedback}
+                  </div>
+                )}
+                {n.status === "pending" && (
+                  <button onClick={() => remove(n.id)} className="mt-2 text-red-600 hover:underline text-xs block">
+                    Delete
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <StyleHelpers />
+    </div>
+  );
+}
+
+function LessonNotesAdminView({ school, classes, profile, showToast }) {
+  const [list, setList] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filterClass, setFilterClass] = useState("all");
+  const [filterStatus, setFilterStatus] = useState("pending");
+  const [reviewing, setReviewing] = useState(null); // the note being reviewed
+  const [reviewStatus, setReviewStatus] = useState("vetted");
+  const [reviewFeedback, setReviewFeedback] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [rows, t] = await Promise.all([api.fetchLessonNotesForSchool(school.id), api.fetchTeachers(school.id)]);
+    setList(rows);
+    setTeachers(t);
+    setLoading(false);
+  }, [school.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const teacherName = (id) => teachers.find((t) => t.id === id)?.full_name || teachers.find((t) => t.id === id)?.email || "Unknown";
+
+  const filtered = list.filter((n) => {
+    if (filterClass !== "all" && n.class_id !== filterClass) return false;
+    if (filterStatus !== "all" && n.status !== filterStatus) return false;
+    return true;
+  });
+
+  const openReview = (note) => {
+    setReviewing(note);
+    setReviewStatus("vetted");
+    setReviewFeedback(note.admin_feedback || "");
+  };
+
+  const saveReview = async () => {
+    if (reviewStatus === "needs_revision" && !reviewFeedback.trim()) {
+      alert("Please add feedback explaining what needs to change.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.vetLessonNote(reviewing.id, {
+        status: reviewStatus,
+        admin_feedback: reviewFeedback.trim() || null,
+        vetted_by: profile.id,
+        vetted_at: new Date().toISOString(),
+      });
+
+      await api.createNotifications([
+        {
+          school_id: school.id,
+          user_id: reviewing.teacher_id,
+          type: "lesson_note_vetted",
+          title: reviewStatus === "vetted" ? `"${reviewing.title}" has been vetted` : `"${reviewing.title}" needs revision`,
+          body: reviewFeedback.trim() || null,
+          link_tab: "lessonNotes",
+        },
+      ]);
+
+      showToast(reviewStatus === "vetted" ? "Marked as vetted" : "Sent back for revision");
+      setReviewing(null);
+      await load();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+        <h2 className="font-semibold text-stone-800 mb-1">Lesson notes vetting</h2>
+        <p className="text-xs text-stone-500 mb-3">
+          Review weekly lesson notes and termly schemes of learning submitted by teachers.
+        </p>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="Class">
+            <select className="input" value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
+              <option value="all">All classes</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select className="input" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+              <option value="pending">Pending review</option>
+              <option value="needs_revision">Needs revision</option>
+              <option value="vetted">Vetted</option>
+              <option value="all">All</option>
+            </select>
+          </Field>
+        </div>
+      </section>
+
+      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+        <h2 className="font-semibold text-stone-800 mb-3">{filtered.length} submission(s)</h2>
+        {loading ? (
+          <p className="text-stone-400 text-sm">Loading…</p>
+        ) : filtered.length === 0 ? (
+          <p className="text-stone-400 text-sm">Nothing matches this filter.</p>
+        ) : (
+          <div className="space-y-3">
+            {filtered.map((n) => (
+              <div key={n.id} className="border border-stone-200 rounded-md p-3">
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
+                  <p className="font-medium text-sm text-stone-800">{n.title}</p>
+                  {statusBadge(n.status)}
+                </div>
+                <p className="text-xs text-stone-500 mb-2">
+                  {teacherName(n.teacher_id)} · {classes.find((c) => c.id === n.class_id)?.name || n.class_id}
+                  {n.subject && ` · ${n.subject}`} ·{" "}
+                  {n.note_type === "weekly" ? `Week of ${n.week_start || "—"}` : `${n.term} · ${n.academic_year}`} ·{" "}
+                  {new Date(n.created_at).toLocaleDateString()}
+                </p>
+                <div className="flex items-center gap-3">
+                  <a href={n.file_url} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline text-xs">
+                    View file
+                  </a>
+                  <button onClick={() => openReview(n)} className="text-blue-700 hover:underline text-xs">
+                    {n.status === "pending" ? "Review" : "Update review"}
+                  </button>
+                </div>
+                {n.admin_feedback && (
+                  <div className="mt-2 bg-stone-50 border border-stone-200 rounded-md px-3 py-2 text-xs text-stone-600">
+                    <strong>Your feedback:</strong> {n.admin_feedback}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {reviewing &&
+        createPortal(
+          <div className="animate-modalBackdrop fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="animate-modalCard bg-white rounded-lg w-full max-w-md p-4 md:p-5">
+              <h3 className="font-semibold text-stone-800 mb-1">Review "{reviewing.title}"</h3>
+              <p className="text-xs text-stone-500 mb-3">
+                Submitted by {teacherName(reviewing.teacher_id)}
+              </p>
+              <div className="flex gap-2 mb-3">
+                <button
+                  onClick={() => setReviewStatus("vetted")}
+                  className={reviewStatus === "vetted" ? "btn-primary flex-1" : "btn-secondary flex-1"}
+                >
+                  Mark as Vetted
+                </button>
+                <button
+                  onClick={() => setReviewStatus("needs_revision")}
+                  className={reviewStatus === "needs_revision" ? "btn-primary flex-1" : "btn-secondary flex-1"}
+                >
+                  Needs Revision
+                </button>
+              </div>
+              <Field label={reviewStatus === "needs_revision" ? "Feedback (required)" : "Feedback (optional)"}>
+                <textarea
+                  className="input"
+                  rows={4}
+                  value={reviewFeedback}
+                  onChange={(e) => setReviewFeedback(e.target.value)}
+                  placeholder="Comments for the teacher…"
+                />
+              </Field>
+              <div className="flex gap-2 mt-3">
+                <button onClick={saveReview} disabled={saving} className="btn-primary flex-1 disabled:opacity-50">
+                  {saving ? "Saving…" : "Save"}
+                </button>
+                <button onClick={() => setReviewing(null)} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+      <StyleHelpers />
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Timetable / class scheduling                                         */
@@ -5736,6 +6660,7 @@ await api.bulkUpsertTimetableEntries(rows);
 
 function SbaTab({ school, classes, profile, isAdmin, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
+  const [importingExcel, setImportingExcel] = useState(false);
   const [term, setTerm] = useState(school.current_term);
   const [year, setYear] = useState(school.academic_year);
   const [subject, setSubject] = useState("");
@@ -5826,6 +6751,75 @@ function SbaTab({ school, classes, profile, isAdmin, showToast }) {
     if (!rec.scheme_snapshot) patch.scheme_snapshot = buildSchemeSnapshot(school);
     saveField(studentId, patch);
   };
+  const downloadComponentTemplate = () => {
+  if (!subject || sbaComponents.length === 0) {
+    alert("Pick a subject first — the template needs to know which components to include.");
+    return;
+  }
+  const header = ["Admission No.", "Name", ...sbaComponents.map((c) => `${c.name} (/${c.max_mark})`)];
+  const rows = students.map((s) => [s.admission_no || "", s.name, ...sbaComponents.map(() => "")]);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Scores");
+  XLSX.writeFile(wb, `${subject.replace(/\s+/g, "_")}_class_assessment_template.xlsx`);
+};
+
+const importComponentScores = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  setImportingExcel(true);
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    const dataRows = raw.slice(1).filter((r) => r.some((c) => String(c).trim() !== ""));
+
+    let updated = 0;
+    let skipped = 0;
+    for (const row of dataRows) {
+      const [admissionNo, name, ...scoreCells] = row;
+      const student = students.find(
+        (s) =>
+          (admissionNo && s.admission_no && String(s.admission_no).trim() === String(admissionNo).trim()) ||
+          (!admissionNo && name && s.name.trim().toLowerCase() === String(name).trim().toLowerCase())
+      );
+      if (!student) {
+        skipped++;
+        continue;
+      }
+      const rec = getRec(student.id);
+      const existingSubjectData = rec.subjects?.[subject] || {};
+      const nextComponentScores = { ...(existingSubjectData.componentScores || {}) };
+      let anyValid = false;
+      sbaComponents.forEach((comp, i) => {
+        const raw = scoreCells[i];
+        if (raw === "" || raw === undefined || raw === null) return;
+        const { valid } = validateComponentScore(raw, comp);
+        if (valid) {
+          nextComponentScores[comp.key] = Number(raw);
+          anyValid = true;
+        }
+      });
+      if (!anyValid) {
+        skipped++;
+        continue;
+      }
+      const nextSubjectData = { ...existingSubjectData, componentScores: nextComponentScores };
+      const nextSubjects = { ...rec.subjects, [subject]: nextSubjectData };
+      const patch = { subjects: nextSubjects };
+      if (!rec.scheme_snapshot) patch.scheme_snapshot = buildSchemeSnapshot(school);
+      await saveField(student.id, patch);
+      updated++;
+    }
+    showToast(`Imported scores for ${updated} student(s)${skipped > 0 ? ` — ${skipped} row(s) skipped (no match)` : ""}`);
+  } catch (err) {
+    alert("Couldn't read that file. Make sure you're using the downloaded template without changing its columns.");
+  } finally {
+    setImportingExcel(false);
+    e.target.value = "";
+  }
+};
 
   return (
     <div className="space-y-4">
@@ -5881,10 +6875,21 @@ function SbaTab({ school, classes, profile, isAdmin, showToast }) {
         <p className="text-stone-400 text-sm">Loading…</p>
       ) : subject && sbaComponents.length > 0 ? (
         <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
-          <h2 className="font-semibold text-stone-800 mb-1">
-            {subject} — {classes.find((c) => c.id === classId)?.name}
-          </h2>
-          <p className="text-xs text-stone-500 mb-3">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
+  <h2 className="font-semibold text-stone-800">
+    {subject} — {classes.find((c) => c.id === classId)?.name}
+  </h2>
+  <div className="flex items-center gap-2">
+    <button onClick={downloadComponentTemplate} className="btn-secondary text-xs">
+      Download Excel template
+    </button>
+    <label className="btn-primary text-xs cursor-pointer">
+      {importingExcel ? "Importing…" : "Import from Excel"}
+      <input type="file" accept=".xlsx,.xls" className="hidden" onChange={importComponentScores} disabled={importingExcel} />
+    </label>
+  </div>
+</div>
+<p className="text-xs text-stone-500 mb-3">
             Component weights total 100% of the internal assessment score. The column on the right shows that
             average already converted to its {scheme.sbaWeight}% share of the final score, updating automatically
             as marks are entered.
@@ -5953,6 +6958,7 @@ const convertedSba = result.sbaScore !== null ? (result.sbaScore * scheme.sbaWei
 
 function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
+  const [importingExcel, setImportingExcel] = useState(false);
   const [term, setTerm] = useState(school.current_term);
   const [year, setYear] = useState(school.academic_year);
   const [mode, setMode] = useState("subject");
@@ -5962,6 +6968,9 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
   const [myAssignments, setMyAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState("");
+  const [prevRecordsMap, setPrevRecordsMap] = useState({});
+const [importingTraits, setImportingTraits] = useState(false);
+const [applyingTraits, setApplyingTraits] = useState(false);
 
   const subjects = school.class_subjects[baseClassId(classId)] || [];
   const scheme = describeScheme(school);
@@ -6006,6 +7015,25 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
   useEffect(() => {
     load();
   }, [load]);
+  const prevTermInfo = useMemo(() => {
+  const idx = TERMS.indexOf(term);
+  if (idx <= 0) return null;
+  return { term: TERMS[idx - 1], year };
+}, [term, year]);
+
+useEffect(() => {
+  if (!prevTermInfo || !classId) {
+    setPrevRecordsMap({});
+    return;
+  }
+  api.fetchRecords(school.id, prevTermInfo.year, prevTermInfo.term).then((rows) => {
+    const map = {};
+    rows.forEach((r) => {
+      map[r.student_id] = r;
+    });
+    setPrevRecordsMap(map);
+  });
+}, [school.id, classId, prevTermInfo]);
 
   // Background position sync — now driven by computeSubjectResult's
   // finalScore instead of raw cs+ex, so positions reflect the school's
@@ -6049,6 +7077,15 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
     }
   };
 
+const computeSubjectRowsFor = (studentId) => {
+  const rec = getRec(studentId);
+  return subjects.map((subj) => {
+    const subjectData = rec.subjects?.[subj] || {};
+    const result = computeSubjectResult(subjectData, rec.scheme_snapshot, school);
+    const total = school.allow_manual_score_override && subjectData.manualFinalScore !== undefined ? subjectData.manualFinalScore : result.finalScore;
+    return { subject: subj, total, hasData: result.hasData };
+  });
+};
   const [dailyRows, setDailyRows] = useState([]);
   useEffect(() => {
     if (!classId) return;
@@ -6132,7 +7169,217 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
     setApplyingAll(false);
     showToast("Suggested remarks applied");
   };
+  const downloadExamTemplate = () => {
+  if (!subject) {
+    alert("Pick a subject first.");
+    return;
+  }
+  const header = ["Admission No.", "Name", "Exam Score (/100)"];
+  const rows = students.map((s) => [s.admission_no || "", s.name, ""]);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Exam Scores");
+  XLSX.writeFile(wb, `${subject.replace(/\s+/g, "_")}_exam_score_template.xlsx`);
+};
 
+const importExamScores = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  setImportingExcel(true);
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    const dataRows = raw.slice(1).filter((r) => r.some((c) => String(c).trim() !== ""));
+
+    let updated = 0;
+    let skipped = 0;
+    for (const [admissionNo, name, scoreCell] of dataRows) {
+      const student = students.find(
+        (s) =>
+          (admissionNo && s.admission_no && String(s.admission_no).trim() === String(admissionNo).trim()) ||
+          (!admissionNo && name && s.name.trim().toLowerCase() === String(name).trim().toLowerCase())
+      );
+      if (!student || scoreCell === "" || scoreCell === undefined) {
+        skipped++;
+        continue;
+      }
+      const num = Math.max(0, Math.min(100, Number(scoreCell)));
+      if (Number.isNaN(num)) {
+        skipped++;
+        continue;
+      }
+      setExamScore(student.id, num);
+      updated++;
+    }
+    showToast(`Imported exam scores for ${updated} student(s)${skipped > 0 ? ` — ${skipped} row(s) skipped` : ""}`);
+  } catch (err) {
+    alert("Couldn't read that file. Make sure you're using the downloaded template without changing its columns.");
+  } finally {
+    setImportingExcel(false);
+    e.target.value = "";
+  }
+};
+const computeAttendancePctFor = (studentId, rec) => {
+  if (dailyDaysOpened > 0) {
+    const present = dailyPresentByStudent[studentId] || 0;
+    return (present / dailyDaysOpened) * 100;
+  }
+  if (daysOpened && rec.attendance.present !== "") {
+    return (Number(rec.attendance.present) / Number(daysOpened)) * 100;
+  }
+  return null;
+};
+
+const getTraitSuggestion = (studentId, field, percent, attendancePct) => {
+  const autoMode = school.conduct_autofill_mode || "manual";
+  if (autoMode === "derived") {
+    if (field === "attitude") {
+      const v = deriveAttitudeFromPercent(percent);
+      if (v) return v;
+    }
+    if (field === "conduct") {
+      const v = deriveConductFromAttendance(attendancePct);
+      if (v) return v;
+    }
+    if (field === "interest") {
+      const subjectRows = computeSubjectRowsFor(studentId);
+      const v = deriveInterestFromSubjects(subjectRows);
+      if (v) return v;
+      const prevVal = prevRecordsMap[studentId]?.conduct?.interest;
+      if (prevVal) return prevVal;
+      return "ALL SUBJECTS";
+    }
+  }
+  if (autoMode === "carry_forward" || autoMode === "derived") {
+    const prevVal = prevRecordsMap[studentId]?.conduct?.[field];
+    if (prevVal) return prevVal;
+  }
+  return null;
+};
+const applySuggestedTraitsToAll = async () => {
+  const autoMode = school.conduct_autofill_mode || "manual";
+  if (autoMode === "manual") {
+    alert("Set 'Carry forward' or 'Auto-suggest' in Setup → Attitude, Interest & Conduct defaults first.");
+    return;
+  }
+  if (!confirm("Apply suggested Attitude, Interest and Conduct to every student with a blank field? Fields that already have a value are never overwritten.")) return;
+  setApplyingTraits(true);
+  for (const s of students) {
+    const rec = getRec(s.id);
+    const percent = computeStudentPercent(rec, subjects);
+    const attendancePct = computeAttendancePctFor(s.id, rec);
+    const patch = {};
+    if (!rec.conduct.attitude) {
+      const v = getTraitSuggestion(s.id, "attitude", percent, attendancePct);
+      if (v) patch.attitude = v;
+    }
+    if (!rec.conduct.interest) {
+      const v = getTraitSuggestion(s.id, "interest", percent, attendancePct);
+      if (v) patch.interest = v;
+    }
+    if (!rec.conduct.conduct) {
+      const v = getTraitSuggestion(s.id, "conduct", percent, attendancePct);
+      if (v) patch.conduct = v;
+    }
+    if (Object.keys(patch).length > 0) {
+      await saveField(s.id, { conduct: { ...rec.conduct, ...patch } });
+    }
+  }
+  setApplyingTraits(false);
+  showToast("Suggested traits applied");
+};
+const downloadTraitsTemplate = async () => {
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Traits");
+  sheet.columns = [
+    { header: "Admission No.", key: "admissionNo", width: 16 },
+    { header: "Name", key: "name", width: 26 },
+    { header: "Attitude", key: "attitude", width: 22 },
+    { header: "Interest", key: "interest", width: 22 },
+    { header: "Conduct", key: "conduct", width: 22 },
+  ];
+  sheet.getRow(1).font = { bold: true };
+
+  students.forEach((s) => {
+    const rec = getRec(s.id);
+    sheet.addRow({
+      admissionNo: s.admission_no || "",
+      name: s.name,
+      attitude: rec.conduct.attitude || "",
+      interest: rec.conduct.interest || "",
+      conduct: rec.conduct.conduct || "",
+    });
+  });
+
+  const attitudeList = `"${ATTITUDE_OPTIONS.join(",")}"`;
+  const interestList = `"${INTEREST_OPTIONS.join(",")}"`;
+  const conductList = `"${CONDUCT_OPTIONS.join(",")}"`;
+  const lastRow = students.length + 1;
+
+  for (let row = 2; row <= lastRow; row++) {
+    sheet.getCell(`C${row}`).dataValidation = { type: "list", allowBlank: true, formulae: [attitudeList] };
+    sheet.getCell(`D${row}`).dataValidation = { type: "list", allowBlank: true, formulae: [interestList] };
+    sheet.getCell(`E${row}`).dataValidation = { type: "list", allowBlank: true, formulae: [conductList] };
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${classes.find((c) => c.id === classId)?.name || "class"}_traits_template.xlsx`;
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+const importTraits = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  setImportingTraits(true);
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    const dataRows = raw.slice(1).filter((r) => r.some((c) => String(c).trim() !== ""));
+    let updated = 0;
+    let skipped = 0;
+    for (const [admissionNo, name, attitude, interest, conduct] of dataRows) {
+      const student = students.find(
+        (s) =>
+          (admissionNo && s.admission_no && String(s.admission_no).trim() === String(admissionNo).trim()) ||
+          (!admissionNo && name && s.name.trim().toLowerCase() === String(name).trim().toLowerCase())
+      );
+      if (!student) {
+        skipped++;
+        continue;
+      }
+      const rec = getRec(student.id);
+      const patch = {};
+      const a = String(attitude || "").trim().toUpperCase();
+      const i = String(interest || "").trim().toUpperCase();
+      const c = String(conduct || "").trim().toUpperCase();
+      if (a && ATTITUDE_OPTIONS.includes(a)) patch.attitude = a;
+      if (i && INTEREST_OPTIONS.includes(i)) patch.interest = i;
+      if (c && CONDUCT_OPTIONS.includes(c)) patch.conduct = c;
+      if (Object.keys(patch).length === 0) {
+        skipped++;
+        continue;
+      }
+      await saveField(student.id, { conduct: { ...rec.conduct, ...patch } });
+      updated++;
+    }
+    showToast(`Imported traits for ${updated} student(s)${skipped > 0 ? ` — ${skipped} row(s) skipped` : ""}`);
+  } catch (err) {
+    alert("Couldn't read that file. Make sure you're using the downloaded template without changing its columns.");
+  } finally {
+    setImportingTraits(false);
+    e.target.value = "";
+  }
+};
   return (
     <div className="space-y-4">
       <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
@@ -6156,17 +7403,33 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
           <Field label="Academic year">
             <input className="input" value={year} onChange={(e) => setYear(e.target.value)} />
           </Field>
-          <Field label="Entry mode">
-            <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="subject">Subject scores</option>
-              {canManageOther && <option value="other">Attendance, conduct & remarks</option>}
-            </select>
-          </Field>
+         <div className="sm:col-span-1" />
         </div>
-        {mode === "subject" && (
-          <>
-            <div className="mt-3 flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-stone-500">Subject:</span>
+        <div className="mt-3 flex items-center gap-2 flex-wrap">
+  <button
+    onClick={() => setMode("subject")}
+    className={`text-xs px-3 py-1.5 rounded-full border font-medium ${
+      mode === "subject" ? "bg-blue-800 text-white border-blue-800" : "bg-white border-stone-300 text-stone-600 hover:border-blue-400"
+    }`}
+  >
+    Subject Scores
+  </button>
+  {canManageOther && (
+    <button
+      onClick={() => setMode("other")}
+      className={`text-xs px-3 py-1.5 rounded-full border font-medium ${
+        mode === "other" ? "bg-blue-800 text-white border-blue-800" : "bg-white border-stone-300 text-stone-600 hover:border-blue-400"
+      }`}
+    >
+      Attitude, Conduct & Remarks
+    </button>
+  )}
+</div>
+
+{mode === "subject" && (
+  <>
+    <div className="mt-3 flex items-center gap-2 flex-wrap">
+      <span className="text-xs text-stone-500">Subject:</span>
               {allowedSubjects.map((s) => (
                 <button
                   key={s}
@@ -6190,11 +7453,22 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
         <p className="text-stone-400 text-sm">Loading…</p>
       ) : mode === "subject" && subject ? (
         <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
-          <h2 className="font-semibold text-stone-800 mb-1">
-            {subject} — {classes.find((c) => c.id === classId)?.name}
-          </h2>
-          <p className="text-xs text-stone-500 mb-3">
-            Enter the exam score here. The SBA score comes from the separate <strong>Assessments tab</strong>{" "}
+         <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
+  <h2 className="font-semibold text-stone-800">
+    {subject} — {classes.find((c) => c.id === classId)?.name}
+  </h2>
+  <div className="flex items-center gap-2">
+    <button onClick={downloadExamTemplate} className="btn-secondary text-xs">
+      Download Excel template
+    </button>
+    <label className="btn-primary text-xs cursor-pointer">
+      {importingExcel ? "Importing…" : "Import from Excel"}
+      <input type="file" accept=".xlsx,.xls" className="hidden" onChange={importExamScores} disabled={importingExcel} />
+    </label>
+  </div>
+</div>
+<p className="text-xs text-stone-500 mb-3">
+  Enter the exam score here. The SBA score comes from the separate <strong>Assessments tab</strong>{" "}
             automatically — go there to enter or update component scores. Both SBA and Exam are shown here already
             converted to their share of the final score, using the school's {scheme.label} scheme.
           </p>
@@ -6280,11 +7554,23 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
       ) : mode === "other" && canManageOther ? (
         <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
           <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-            <h2 className="font-semibold text-stone-800">Attendance, conduct & remarks — {classes.find((c) => c.id === classId)?.name}</h2>
-            <button onClick={applySuggestedToAll} disabled={applyingAll || students.length === 0} className="btn-secondary text-xs disabled:opacity-50">
-              {applyingAll ? "Applying…" : "Use suggested remarks for all students"}
-            </button>
-          </div>
+  <h2 className="font-semibold text-stone-800">Attendance, conduct & remarks — {classes.find((c) => c.id === classId)?.name}</h2>
+  <div className="flex items-center gap-2 flex-wrap">
+    <button onClick={downloadTraitsTemplate} className="btn-secondary text-xs">
+      Download Excel template
+    </button>
+    <label className="btn-secondary text-xs cursor-pointer">
+      {importingTraits ? "Importing…" : "Import from Excel"}
+      <input type="file" accept=".xlsx,.xls" className="hidden" onChange={importTraits} disabled={importingTraits} />
+    </label>
+    <button onClick={applySuggestedTraitsToAll} disabled={applyingTraits || students.length === 0} className="btn-secondary text-xs disabled:opacity-50">
+      {applyingTraits ? "Applying…" : "Use suggested traits for all"}
+    </button>
+    <button onClick={applySuggestedToAll} disabled={applyingAll || students.length === 0} className="btn-secondary text-xs disabled:opacity-50">
+      {applyingAll ? "Applying…" : "Use suggested remarks for all students"}
+    </button>
+  </div>
+</div>
           <div className="bg-stone-50 rounded-md p-3 mb-4 flex items-center gap-3 flex-wrap">
             <span className="text-xs text-stone-600 font-medium">Times school opened this term (applies to every class):</span>
             {dailyDaysOpened > 0 ? (
@@ -6298,11 +7584,15 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
           </div>
           <div className="space-y-4">
             {students.length === 0 && <p className="text-stone-400 text-sm">No students in this class yet.</p>}
-            {students.map((s) => {
-              const rec = getRec(s.id);
-              const percent = computeStudentPercent(rec, subjects);
-              const auto = getAutoRemarks(classId, percent);
-              return (
+          {students.map((s) => {
+  const rec = getRec(s.id);
+  const percent = computeStudentPercent(rec, subjects);
+  const auto = getAutoRemarks(classId, percent);
+  const attendancePctForTraits = computeAttendancePctFor(s.id, rec);
+  const attitudeSuggestion = getTraitSuggestion(s.id, "attitude", percent, attendancePctForTraits);
+  const interestSuggestion = getTraitSuggestion(s.id, "interest", percent, attendancePctForTraits);
+  const conductSuggestion = getTraitSuggestion(s.id, "conduct", percent, attendancePctForTraits);
+  return (
                 <div key={s.id} className="border border-stone-200 rounded-md p-3">
                   <div className="font-medium text-sm text-stone-700 mb-2">
                     {s.name} {savingKey === s.id && <span className="text-xs text-stone-400">saving…</span>}
@@ -6321,29 +7611,54 @@ function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
                       </Field>
                     )}
                     <Field label="Attitude">
-                      <select className="input" value={rec.conduct.attitude} onChange={(e) => setOtherField(s.id, "conduct", "attitude", e.target.value)}>
-                        <option value="">—</option>
-                        {ATTITUDE_OPTIONS.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Interest">
-                      <select className="input" value={rec.conduct.interest} onChange={(e) => setOtherField(s.id, "conduct", "interest", e.target.value)}>
-                        <option value="">—</option>
-                        {INTEREST_OPTIONS.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Conduct">
-                      <select className="input" value={rec.conduct.conduct} onChange={(e) => setOtherField(s.id, "conduct", "conduct", e.target.value)}>
-                        <option value="">—</option>
-                        {CONDUCT_OPTIONS.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </Field>
+  <select className="input" value={rec.conduct.attitude} onChange={(e) => setOtherField(s.id, "conduct", "attitude", e.target.value)}>
+    <option value="">—</option>
+    {ATTITUDE_OPTIONS.map((r) => (
+      <option key={r}>{r}</option>
+
+    ))}
+  </select>
+  {!rec.conduct.attitude && attitudeSuggestion && (
+    <p className="text-xs text-stone-400 italic mt-1">
+      Suggested: "{attitudeSuggestion}"{" "}
+      <button type="button" onClick={() => setOtherField(s.id, "conduct", "attitude", attitudeSuggestion)} className="not-italic text-blue-700 underline">
+        Use
+      </button>
+    </p>
+  )}
+</Field>
+<Field label="Interest">
+  <select className="input" value={rec.conduct.interest} onChange={(e) => setOtherField(s.id, "conduct", "interest", e.target.value)}>
+    <option value="">—</option>
+    {INTEREST_OPTIONS.map((r) => (
+      <option key={r}>{r}</option>
+    ))}
+  </select>
+  {!rec.conduct.interest && interestSuggestion && (
+    <p className="text-xs text-stone-400 italic mt-1">
+      Suggested: "{interestSuggestion}"{" "}
+      <button type="button" onClick={() => setOtherField(s.id, "conduct", "interest", interestSuggestion)} className="not-italic text-blue-700 underline">
+        Use
+      </button>
+    </p>
+  )}
+</Field>
+<Field label="Conduct">
+  <select className="input" value={rec.conduct.conduct} onChange={(e) => setOtherField(s.id, "conduct", "conduct", e.target.value)}>
+    <option value="">—</option>
+    {CONDUCT_OPTIONS.map((r) => (
+      <option key={r}>{r}</option>
+    ))}
+  </select>
+  {!rec.conduct.conduct && conductSuggestion && (
+    <p className="text-xs text-stone-400 italic mt-1">
+      Suggested: "{conductSuggestion}"{" "}
+      <button type="button" onClick={() => setOtherField(s.id, "conduct", "conduct", conductSuggestion)} className="not-italic text-blue-700 underline">
+        Use
+      </button>
+    </p>
+  )}
+</Field>
                     <div className="md:col-span-3 grid md:grid-cols-2 gap-3">
                       <div>
                         <Field label="Class teacher's remark">
@@ -7811,8 +9126,8 @@ function ReportCard({ school, data, term, year, totalStudents, daysOpened, prese
           <thead>
             <tr className="bg-blue-900 text-white text-left">
               <th className="p-1 border border-blue-900">Subject</th>
-              <th className="p-1 border border-blue-900 text-center">SBA ({scheme.sbaWeight}%)</th>
-              <th className="p-1 border border-blue-900 text-center">Exam ({scheme.examWeight}%)</th>
+              <th className="p-1 border border-blue-900 text-center">Class Score  ({scheme.sbaWeight}%)</th>
+              <th className="p-1 border border-blue-900 text-center">Exam Score({scheme.examWeight}%)</th>
               <th className="p-1 border border-blue-900 text-center">Total /100</th>
               <th className="p-1 border border-blue-900 text-center">Grade</th>
               <th className="p-1 border border-blue-900 text-center">Position</th>
@@ -7939,12 +9254,18 @@ function Field({ label, children }) {
     </label>
   );
 }
-
 function StyleHelpers() {
   return (
     <style>{`
-      .input { width: 100%; border: 1px solid #d6d3d1; border-radius: 0.375rem; padding: 0.5rem 0.6rem; font-size: 0.875rem; background: white; }
+      .input { width: 100%; border: 1px solid #1b1511; border-radius: 0.375rem; padding: 0.5rem 0.6rem; font-size: 16px; background: white; min-height: 40px; }
       .input:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
+
+      @media (max-width: 768px) {
+        .input { font-size: 16px !important; padding: 0.6rem 0.7rem; }
+        input[type="number"].input { min-width: 68px; }
+        table input.input, table select.input { min-width: 56px; }
+      }
+
       .btn-primary { background: #1d4ed8; color: white; padding: 0.5rem 1rem; border-radius: 0.375rem; font-size: 0.875rem; font-weight: 500; transition: background-color 0.15s ease, transform 0.08s ease; }
       .btn-primary:hover { background: #1e40af; }
       .btn-primary:active { transform: scale(0.97); }

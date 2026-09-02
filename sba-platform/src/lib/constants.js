@@ -326,7 +326,56 @@ export function getAutoRemarks(classId, percent) {
     headteacher: pickBand(bands.headteacher, percent),
   };
 }
+// "Derived" mode suggestions — rough, honest proxies only, never a real
+// measurement of a child's actual personality. Attitude is guessed from
+// academic performance; Conduct is guessed from attendance regularity
+// (mainly useful for flagging TRUANT). Interest has no reasonable data-based
+// proxy at all, so it's intentionally never derived — only carried forward
+// or entered manually.
+export function deriveAttitudeFromPercent(percent) {
+  if (percent === null || percent === undefined) return null;
+  if (percent >= 70) return "HARDWORKING";
+  if (percent >= 55) return "DEPENDABLE";
+  if (percent >= 40) return "SLOW";
+  return "NOT SERIOUS IN CLASS";
+}
+// Maps a subject to a plausible real-world "interest" — only for subjects
+// with an obvious match. Anything not listed here has no reasonable
+// interest to guess from performance alone.
+export const SUBJECT_INTEREST_MAP = {
+  "Language & Literacy": "READING",
+  "English Language": "READING",
+  "Numeracy": "MATHEMATICS ONLY",
+  "Mathematics": "MATHEMATICS ONLY",
+  "Science": "MATHS AND SCIENCE",
+  "Integrated Science": "MATHS AND SCIENCE",
+  "Creative Arts": "ARTWORK",
+  "Physical Education": "SPORTS",
+  "Physical Development": "SPORTS",
+  "Ghanaian Language": "LANGUAGES",
+  "Career Technology": "WEAVING AND SEWING",
+};
 
+// Suggests "Interest" from the pupil's best-performing subject — only
+// when one subject clearly stands out (>=3 points ahead of the next-best)
+// AND it has an obvious interest attached. Otherwise returns null so the
+// caller can fall back to something safer than a guess.
+export function deriveInterestFromSubjects(subjectRows) {
+  const withData = (subjectRows || []).filter((r) => r.hasData);
+  if (withData.length < 2) return null;
+  const sorted = [...withData].sort((a, b) => b.total - a.total);
+  const [best, second] = sorted;
+  if (best.total - second.total < 3) return null; // too close — "average"
+  return SUBJECT_INTEREST_MAP[best.subject] || null;
+}
+
+export function deriveConductFromAttendance(attendancePct) {
+  if (attendancePct === null || attendancePct === undefined) return null;
+  if (attendancePct >= 90) return "RESPECTFUL";
+  if (attendancePct >= 75) return "CALM";
+  if (attendancePct >= 60) return "APPROACHABLE";
+  return "TRUANT";
+}
 export function ordinal(n) {
   const s = ["th", "st", "nd", "rd"];
   const v = n % 100;
@@ -519,4 +568,39 @@ export function generateLevelTimetable({ classIds, periods, subjectFrequency, te
   }
 
   return { grid, unplaced };
+}
+// Straight-line distance in meters between two lat/lng points (haversine
+// formula) — used to check how far a teacher was from the school when
+// they clocked in/out.
+export function distanceMeters(lat1, lng1, lat2, lng2) {
+  if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null;
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+// Wraps the browser's geolocation API in a promise, with a short timeout
+// so a denied/slow GPS never blocks clock-in — it just proceeds with no
+// coordinates, which the UI then shows as "Location not available".
+export function getCurrentLocation(timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        clearTimeout(timer);
+        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+      { enableHighAccuracy: true, timeout: timeoutMs }
+    );
+  });
 }
