@@ -30,7 +30,7 @@ import { supabase } from "../lib/supabaseClient";
 const DEMO_CREDENTIALS = {
   admin: { email: "hatrickbytes+demoadmin@gmail.com", password: "Demo@Adumea2026" },
   teacher: { email: "hatrickbytes+demoteacher@gmail.com", password: "Demo@Adumea2026" },
-  guardian: { email: "hatrickbytes+demoparent@gmail", password: "Demo@Adumea2026" },
+  guardian: { email: "hatrickbytes+demoparent@gmail.com", password: "Demo@Adumea2026" },
 };
 export default function AuthScreens() {
   const [mode, setMode] = useState("landing"); // landing | schoolSignup | teacherSignup | login
