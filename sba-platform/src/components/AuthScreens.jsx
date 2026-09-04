@@ -32,14 +32,47 @@ const DEMO_CREDENTIALS = {
   teacher: { email: "hatrickbytes+demoteacher@gmail.com", password: "Demo@Adumea2026" },
   guardian: { email: "hatrickbytes+demoparent@gmail", password: "Demo@Adumea2026" },
 };
-
 export default function AuthScreens() {
   const [mode, setMode] = useState("landing"); // landing | schoolSignup | teacherSignup | login
+  const [demoAutoLoading, setDemoAutoLoading] = useState(false);
+  const [demoAutoError, setDemoAutoError] = useState("");
 
-  if (mode === "landing") {
-    return <Homepage onSelect={setMode} />;
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const demoRole = params.get("demo");
+    if (!demoRole || !DEMO_CREDENTIALS[demoRole]) return;
+
+    // Strip the query param immediately so refreshing/navigating later
+    // doesn't keep re-triggering an auto-login.
+    window.history.replaceState({}, "", window.location.pathname);
+
+    setDemoAutoLoading(true);
+    const { email, password } = DEMO_CREDENTIALS[demoRole];
+    supabase.auth.signInWithPassword({ email, password }).then(({ error }) => {
+      if (error) {
+        setDemoAutoError("Couldn't start the demo right now. Please try again in a moment.");
+        setDemoAutoLoading(false);
+      }
+      // On success, AuthContext's own session listener takes over and
+      // renders the right dashboard — nothing further needed here.
+    });
+  }, []);
+
+  if (demoAutoLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-stone-100 gap-4">
+        <div className="relative h-14 w-14">
+          <div className="absolute inset-0 rounded-full border-4 border-blue-100"></div>
+          <div className="absolute inset-0 rounded-full border-4 border-blue-700 border-t-transparent animate-spin"></div>
+        </div>
+        <p className="text-stone-500 text-sm">Loading the live demo…</p>
+      </div>
+    );
   }
 
+  if (mode === "landing") {
+    return <Homepage onSelect={setMode} demoAutoError={demoAutoError} />;
+  }
   return (
     <div className="min-h-screen bg-stone-100 flex flex-col md:flex-row">
       {/* Photo panel — desktop only. Skipped on mobile to keep the sign-in flow
@@ -175,14 +208,13 @@ const FEATURES = [
     button: "Explore Reports",
   },
 ];
-
-function Homepage({ onSelect }) {
+function Homepage({ onSelect, demoAutoError }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   return (
     <div className="min-h-screen bg-stone-100">
-     <SiteHeader onSelect={onSelect} mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen} />
+      <SiteHeader onSelect={onSelect} mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen} />
       <HeroSection onSelect={onSelect} />
-      <DemoSection />
+      <DemoSection initialError={demoAutoError} />
       <LevelsSection />
       <ScreenshotsSection />
       <FeaturesCarouselSection onSelect={onSelect} />
@@ -279,11 +311,9 @@ function SiteHeader({ onSelect, mobileMenuOpen, setMobileMenuOpen }) {
     </header>
   );
 }
-
-function DemoSection() {
+function DemoSection({ initialError }) {
   const [loadingRole, setLoadingRole] = useState(null);
-  const [error, setError] = useState("");
-
+  const [error, setError] = useState(initialError || "");
   const tryDemo = async (role) => {
     setError("");
     setLoadingRole(role);
