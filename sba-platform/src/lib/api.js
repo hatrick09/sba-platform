@@ -764,6 +764,7 @@ export function planAllowsEmail(plan) {
 // now — photo access and email access both follow the plan directly.
 export function schoolCanSendEmail(school, plans) {
   if (!school) return false;
+  if (school.is_demo) return false;
   const plan = plans?.find((p) => p.id === school.billing_plan_id);
   if (!planAllowsEmail(plan)) return false;
   return (school.emails_sent_this_period || 0) < plan.monthly_email_quota;

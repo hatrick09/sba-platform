@@ -557,7 +557,12 @@ function WardCard({ ward, profile, onRemoved }) {
             </div>
           )}
           <div>
-            <p className="font-semibold text-stone-800">{ward.name}</p>
+            <p className="font-semibold text-stone-800 flex items-center gap-2">
+              {ward.name}
+              {school.is_demo && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400 text-blue-950 font-bold">DEMO</span>
+              )}
+            </p>
             <p className="text-xs text-stone-500">
               {className} · {school.name}
             </p>
@@ -865,6 +870,11 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-stone-100 via-stone-100 to-blue-50">
+      {school.is_demo && (
+        <div className="no-print bg-amber-400 text-blue-950 text-center text-xs font-semibold py-1.5 px-3">
+          🎬 DEMO MODE — you're exploring sample data. Feel free to click around; everything resets nightly.
+        </div>
+      )}
       <style>{`
         @media print {
           body * { visibility: hidden; }
@@ -1110,6 +1120,10 @@ function BillingTab({ school, plans, refreshSchool, showToast }) {
   }, []);
 
   const pay = async (planId) => {
+    if (school.is_demo) {
+      alert("Billing is disabled on the demo account.");
+      return;
+    }
     setPayingPlanId(planId);
     try {
       const { authorization_url } = await api.initiatePayment({ schoolId: school.id, planId, billingCycle });
@@ -1119,7 +1133,6 @@ function BillingTab({ school, plans, refreshSchool, showToast }) {
       setPayingPlanId("");
     }
   };
-
   const currentPlan = plans.find((p) => p.id === school.billing_plan_id);
   const isExpired = !api.schoolHasAccess(school);
   const statusLabel = api.schoolStatusLabel(school);

@@ -20,8 +20,18 @@ import {
   Phone,
   DollarSign,
   UserCheck,
+  ListChecks,
+  CalendarCheck,
+  BookOpen,
+  FileText,
+  Bell,
 } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
+const DEMO_CREDENTIALS = {
+  admin: { email: "hatrickbytes+demoadmin@gmail.com", password: "Demo@Adumea2026" },
+  teacher: { email: "hatrickbytes+demoteacher@gmail.com", password: "Demo@Adumea2026" },
+  guardian: { email: "hatrickbytes+demoparent@gmail", password: "Demo@Adumea2026" },
+};
 
 export default function AuthScreens() {
   const [mode, setMode] = useState("landing"); // landing | schoolSignup | teacherSignup | login
@@ -170,8 +180,9 @@ function Homepage({ onSelect }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   return (
     <div className="min-h-screen bg-stone-100">
-      <SiteHeader onSelect={onSelect} mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen} />
+     <SiteHeader onSelect={onSelect} mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen} />
       <HeroSection onSelect={onSelect} />
+      <DemoSection />
       <LevelsSection />
       <ScreenshotsSection />
       <FeaturesCarouselSection onSelect={onSelect} />
@@ -266,6 +277,61 @@ function SiteHeader({ onSelect, mobileMenuOpen, setMobileMenuOpen }) {
         </div>
       )}
     </header>
+  );
+}
+
+function DemoSection() {
+  const [loadingRole, setLoadingRole] = useState(null);
+  const [error, setError] = useState("");
+
+  const tryDemo = async (role) => {
+    setError("");
+    setLoadingRole(role);
+    try {
+      const { email, password } = DEMO_CREDENTIALS[role];
+      const { error: err } = await supabase.auth.signInWithPassword({ email, password });
+      if (err) throw err;
+      // On success, AuthContext picks up the new session automatically
+      // and routes to the right dashboard — nothing else needed here.
+    } catch (err) {
+      setError("Couldn't start the demo right now. Please try again in a moment.");
+      setLoadingRole(null);
+    }
+  };
+
+  return (
+    <section className="bg-blue-950 py-10">
+      <div className="max-w-4xl mx-auto px-4 text-center">
+        <h2 className="text-white font-bold text-xl mb-2">Just want to look around first?</h2>
+        <p className="text-blue-200 text-sm mb-6 max-w-lg mx-auto">
+          Jump straight into a live demo — no signup needed. Explore as an admin, a teacher, or a parent.
+        </p>
+        {error && <p className="text-red-300 text-sm mb-4">{error}</p>}
+        <div className="flex flex-col sm:flex-row gap-3 justify-center">
+          <button
+            onClick={() => tryDemo("admin")}
+            disabled={loadingRole !== null}
+            className="bg-amber-400 text-blue-950 font-semibold px-6 py-3 rounded-md hover:bg-amber-300 transition-colors disabled:opacity-50"
+          >
+            {loadingRole === "admin" ? "Loading…" : "Explore as Admin"}
+          </button>
+          <button
+            onClick={() => tryDemo("teacher")}
+            disabled={loadingRole !== null}
+            className="bg-white/90 text-blue-900 font-medium px-6 py-3 rounded-md hover:bg-white transition-colors disabled:opacity-50"
+          >
+            {loadingRole === "teacher" ? "Loading…" : "Explore as Teacher"}
+          </button>
+          <button
+            onClick={() => tryDemo("guardian")}
+            disabled={loadingRole !== null}
+            className="border-2 border-white/70 text-white font-medium px-6 py-3 rounded-md hover:bg-white/10 hover:border-white transition-colors disabled:opacity-50"
+          >
+            {loadingRole === "guardian" ? "Loading…" : "Explore as Parent"}
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -437,11 +503,87 @@ function MockupFrame({ title, icon: Icon, children }) {
   );
 }
 
+function AdmissionsMockup() {
+  const rows = [
+    { no: "STJ-0041", name: "Yaw Boateng", cls: "Basic 4" },
+    { no: "STJ-0042", name: "Adjoa Mensah", cls: "Basic 4" },
+    { no: "STJ-0043", name: "Kwabena Owusu", cls: "KG 2" },
+  ];
+  return (
+    <MockupFrame title="Admissions" icon={UserPlus}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[9px] font-semibold text-blue-900">Bulk Admissions</span>
+          <span className="text-[7px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">Import from Excel</span>
+        </div>
+        <table className="w-full text-[8px] border-collapse">
+          <thead>
+            <tr className="bg-blue-900 text-white">
+              <th className="p-1 text-left font-medium">Adm. No.</th>
+              <th className="p-1 text-left font-medium">Name</th>
+              <th className="p-1 text-left font-medium">Class</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.no} className="border-b border-stone-100 even:bg-stone-50">
+                <td className="p-1 font-mono text-blue-700">{r.no}</td>
+                <td className="p-1 text-stone-700">{r.name}</td>
+                <td className="p-1 text-stone-500">{r.cls}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-2 text-[7px] text-stone-400">Admission numbers generated automatically — individually or in bulk.</div>
+      </div>
+    </MockupFrame>
+  );
+}
+
+function ClassAssessmentMockup() {
+  const rows = [
+    { name: "Ama Owusu", a1: 18, a2: 20, a3: 17, a4: 19, sba: 27.5 },
+    { name: "Kojo Danso", a1: 15, a2: 16, a3: 18, a4: 14, sba: 23.2 },
+  ];
+  return (
+    <MockupFrame title="Class Assessment Scores" icon={ListChecks}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="text-[9px] font-semibold text-blue-900 mb-2">Mathematics — Basic 5</div>
+        <table className="w-full text-[7.5px] border-collapse">
+          <thead>
+            <tr className="bg-blue-900 text-white">
+              <th className="p-1 text-left font-medium">Student</th>
+              <th className="p-1 font-medium">A1</th>
+              <th className="p-1 font-medium">A2</th>
+              <th className="p-1 font-medium">A3</th>
+              <th className="p-1 font-medium">A4</th>
+              <th className="p-1 font-medium">SBA</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className="border-b border-stone-100 even:bg-stone-50">
+                <td className="p-1 text-stone-700">{r.name}</td>
+                <td className="p-1 text-center text-stone-500">{r.a1}</td>
+                <td className="p-1 text-center text-stone-500">{r.a2}</td>
+                <td className="p-1 text-center text-stone-500">{r.a3}</td>
+                <td className="p-1 text-center text-stone-500">{r.a4}</td>
+                <td className="p-1 text-center font-semibold text-blue-700">{r.sba}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-2 text-[7px] text-stone-400">Component scores convert automatically into the SBA share of the final grade.</div>
+      </div>
+    </MockupFrame>
+  );
+}
+
 function ReportCardMockup() {
   const subjects = [
-    { name: "English Language", sba: 24.5, exam: 58.1, total: 82.6, grade: 1 },
-    { name: "Mathematics", sba: 21.0, exam: 52.5, total: 73.5, grade: 3 },
-    { name: "Integrated Science", sba: 27.0, exam: 61.6, total: 88.6, grade: 1 },
+    { name: "English Language", cs: 24.5, exam: 58.1, total: 82.6, grade: 1 },
+    { name: "Mathematics", cs: 21.0, exam: 52.5, total: 73.5, grade: 3 },
+    { name: "Integrated Science", cs: 27.0, exam: 61.6, total: 88.6, grade: 1 },
   ];
   return (
     <MockupFrame title="Report Card" icon={Printer}>
@@ -460,8 +602,8 @@ function ReportCardMockup() {
           <thead>
             <tr className="bg-blue-900 text-white">
               <th className="p-1 text-left font-medium">Subject</th>
-              <th className="p-1 font-medium">SBA</th>
-              <th className="p-1 font-medium">Exam</th>
+              <th className="p-1 font-medium">Class Score</th>
+              <th className="p-1 font-medium">Exam Score</th>
               <th className="p-1 font-medium">Total</th>
               <th className="p-1 font-medium">Grade</th>
             </tr>
@@ -470,7 +612,7 @@ function ReportCardMockup() {
             {subjects.map((s) => (
               <tr key={s.name} className="border-b border-stone-100 even:bg-stone-50">
                 <td className="p-1 text-stone-700">{s.name}</td>
-                <td className="p-1 text-center text-stone-500">{s.sba}</td>
+                <td className="p-1 text-center text-stone-500">{s.cs}</td>
                 <td className="p-1 text-center text-stone-500">{s.exam}</td>
                 <td className="p-1 text-center font-medium text-stone-800">{s.total}</td>
                 <td className="p-1 text-center text-blue-700 font-medium">{s.grade}</td>
@@ -492,6 +634,106 @@ function ReportCardMockup() {
             <div className="text-[7px] text-stone-400">Status</div>
           </div>
         </div>
+      </div>
+    </MockupFrame>
+  );
+}
+
+function TimetableMockup() {
+  const periods = ["P1", "P2", "P3", "P4", "P5"];
+  const monday = ["English", "English", "Break", "Maths", "Science"];
+  return (
+    <MockupFrame title="Timetable" icon={Clock}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[9px] font-semibold text-blue-900">Basic 6 — Monday</span>
+          <span className="text-[7px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">Double periods supported</span>
+        </div>
+        <table className="w-full text-[7.5px] border-collapse">
+          <thead>
+            <tr className="bg-blue-900 text-white">
+              {periods.map((p) => (
+                <th key={p} className="p-1 font-medium">{p}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {monday.map((s, i) => (
+                <td
+                  key={i}
+                  className={`p-1.5 text-center border border-stone-100 ${
+                    s === "English" ? "bg-blue-50 text-blue-800 font-semibold" : s === "Break" ? "text-amber-600" : "text-stone-600"
+                  }`}
+                >
+                  {s}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+        <div className="mt-2 text-[7px] text-stone-400">English scheduled back-to-back — never split across the day.</div>
+      </div>
+    </MockupFrame>
+  );
+}
+
+function StudentsRegisterMockup() {
+  return (
+    <MockupFrame title="Students Register" icon={CalendarCheck}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="text-[9px] font-semibold text-blue-900 mb-2">Basic 3 — Mon 20 Jan</div>
+        <div className="grid grid-cols-2 gap-1 mb-2">
+          <div className="bg-blue-50 rounded p-1.5 text-center">
+            <div className="text-[10px] font-bold text-blue-900">18 / 20</div>
+            <div className="text-[7px] text-stone-500">Boys present</div>
+          </div>
+          <div className="bg-amber-50 rounded p-1.5 text-center">
+            <div className="text-[10px] font-bold text-blue-900">21 / 22</div>
+            <div className="text-[7px] text-stone-500">Girls present</div>
+          </div>
+        </div>
+        {["Kwesi Danso", "Abena Frimpong", "Yaw Sarpong"].map((n, i) => (
+          <div key={n} className="flex items-center justify-between text-[8px] py-1 border-b border-stone-100 last:border-0">
+            <span className="text-stone-700">{n}</span>
+            <span className={`px-1.5 py-0.5 rounded-full font-medium ${i === 2 ? "bg-amber-50 text-amber-700" : "bg-blue-50 text-blue-700"}`}>
+              {i === 2 ? "Late" : "Present"}
+            </span>
+          </div>
+        ))}
+      </div>
+    </MockupFrame>
+  );
+}
+
+function StaffAttendanceMockup() {
+  const rows = [
+    { name: "Mr. Owusu", time: "7:12 AM", status: "present", onsite: true },
+    { name: "Mrs. Addo", time: "7:41 AM", status: "late", onsite: true },
+    { name: "Mr. Boateng", time: "7:05 AM", status: "present", onsite: false },
+  ];
+  const statusStyle = {
+    present: "bg-blue-50 text-blue-700",
+    late: "bg-amber-50 text-amber-700",
+    absent: "bg-red-50 text-red-600",
+  };
+  return (
+    <MockupFrame title="Staff Attendance" icon={UserCheck}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="text-[9px] font-semibold text-blue-900 mb-1.5">Today — Mon 20 Jan</div>
+        {rows.map((r) => (
+          <div key={r.name} className="flex items-center justify-between text-[9px] py-1 border-b border-stone-100 last:border-0">
+            <div>
+              <div className="text-stone-700 font-medium">{r.name}</div>
+              <div className="text-[8px] text-stone-400 flex items-center gap-1">
+                In: {r.time}
+                {r.onsite ? <span className="text-blue-600">✓ On-site</span> : <span className="text-red-500">⚠ Off-site</span>}
+              </div>
+            </div>
+            <span className={`px-1.5 py-0.5 rounded-full font-medium capitalize ${statusStyle[r.status]}`}>{r.status}</span>
+          </div>
+        ))}
+        <div className="mt-2 text-[7px] text-stone-400">Sign-in register prints with each teacher's saved signature.</div>
       </div>
     </MockupFrame>
   );
@@ -578,57 +820,258 @@ function MockAnalysisMockup() {
   );
 }
 
-function TeacherAttendanceMockup() {
-  const rows = [
-    { name: "Mr. Owusu", time: "7:12 AM", status: "present" },
-    { name: "Mrs. Addo", time: "7:41 AM", status: "late" },
-    { name: "Mr. Boateng", time: "7:05 AM", status: "present" },
+function HomeworkMockup() {
+  const items = [
+    { title: "Maths — Exercise 4", due: "Fri 24 Jan", type: "text" },
+    { title: "Science — Watch & Answer", due: "Mon 27 Jan", type: "video" },
+    { title: "Reading — Listen & Practice", due: "Wed 29 Jan", type: "audio" },
   ];
-  const statusStyle = {
-    present: "bg-blue-50 text-blue-700",
-    late: "bg-amber-50 text-amber-700",
-    absent: "bg-red-50 text-red-600",
-  };
   return (
-    <MockupFrame title="Teacher Attendance" icon={UserCheck}>
+    <MockupFrame title="Homework" icon={BookOpen}>
       <div className="bg-white rounded-md border border-stone-200 p-3">
-        <div className="text-[9px] font-semibold text-blue-900 mb-1.5">Today — Mon 20 Jan</div>
-        {rows.map((r) => (
-          <div key={r.name} className="flex items-center justify-between text-[9px] py-1 border-b border-stone-100 last:border-0">
+        <div className="text-[9px] font-semibold text-blue-900 mb-2">Basic 5 — Homework</div>
+        {items.map((h) => (
+          <div key={h.title} className="flex items-center justify-between text-[8px] py-1.5 border-b border-stone-100 last:border-0">
             <div>
-              <div className="text-stone-700 font-medium">{r.name}</div>
-              <div className="text-[8px] text-stone-400">In: {r.time}</div>
+              <div className="text-stone-700 font-medium">{h.title}</div>
+              <div className="text-[7px] text-amber-600">Due {h.due}</div>
             </div>
-            <span className={`px-1.5 py-0.5 rounded-full font-medium capitalize ${statusStyle[r.status]}`}>{r.status}</span>
+            <span className="text-[7px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium capitalize">{h.type}</span>
           </div>
         ))}
+        <div className="mt-2 text-[7px] text-stone-400">Text, audio, or video homework — visible instantly on the parent dashboard.</div>
       </div>
     </MockupFrame>
   );
 }
 
-function ScreenshotsSection() {
-  const revealRef = useScrollReveal();
+function LessonNotesMockup() {
+  const rows = [
+    { title: "Week 5 Lesson Notes", status: "Vetted" },
+    { title: "Term 1 Scheme of Learning", status: "Pending Review" },
+    { title: "Week 4 Lesson Notes", status: "Needs Revision" },
+  ];
+  const style = {
+    Vetted: "bg-blue-50 text-blue-700",
+    "Pending Review": "bg-amber-50 text-amber-700",
+    "Needs Revision": "bg-red-50 text-red-600",
+  };
   return (
-    <section ref={revealRef} className="reveal bg-white border-y border-stone-200 py-14">
+    <MockupFrame title="Lesson Notes" icon={FileText}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="text-[9px] font-semibold text-blue-900 mb-2">Submitted for Vetting</div>
+        {rows.map((r) => (
+          <div key={r.title} className="flex items-center justify-between text-[8px] py-1.5 border-b border-stone-100 last:border-0">
+            <span className="text-stone-700">{r.title}</span>
+            <span className={`px-1.5 py-0.5 rounded-full font-medium ${style[r.status]}`}>{r.status}</span>
+          </div>
+        ))}
+        <div className="mt-2 text-[7px] text-stone-400">Admins vet weekly notes and schemes, with feedback sent straight back to the teacher.</div>
+      </div>
+    </MockupFrame>
+  );
+}
+
+function GuardianDashboardMockup() {
+  const items = [
+    { text: "New homework: Maths — Exercise 4", time: "2h ago" },
+    { text: "Term 2 report card is ready", time: "1d ago" },
+    { text: "Announcement: Mid-term break reminder", time: "2d ago" },
+  ];
+  return (
+    <MockupFrame title="Guardian Dashboard" icon={Bell}>
+      <div className="bg-white rounded-md border border-stone-200 p-3">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[9px] font-semibold text-blue-900">Notifications</span>
+          <span className="h-4 w-4 rounded-full bg-red-500 text-white text-[7px] font-bold flex items-center justify-center">3</span>
+        </div>
+        {items.map((n) => (
+          <div key={n.text} className="flex items-start gap-1.5 text-[8px] py-1.5 border-b border-stone-100 last:border-0">
+            <span className="h-1.5 w-1.5 rounded-full bg-blue-600 mt-1 flex-shrink-0" />
+            <div>
+              <div className="text-stone-700">{n.text}</div>
+              <div className="text-[7px] text-stone-400">{n.time}</div>
+            </div>
+          </div>
+        ))}
+        <div className="mt-2 text-[7px] text-stone-400">Parents get notified the moment there's homework, a report card, or news for their child.</div>
+      </div>
+    </MockupFrame>
+  );
+}
+
+const SCREENSHOTS = [
+  {
+    icon: UserPlus,
+    title: "Smart Admissions",
+    desc: "Admit pupils individually or in bulk — even straight from an Excel file — with admission numbers generated automatically.",
+    mockup: <AdmissionsMockup />,
+  },
+  {
+    icon: ListChecks,
+    title: "Class Assessment Scores",
+    desc: "Enter SBA components per subject and watch them convert automatically into each pupil's weighted class score.",
+    mockup: <ClassAssessmentMockup />,
+  },
+  {
+    icon: Printer,
+    title: "Automated Report Cards",
+    desc: "Class Score, Exam Score, grades, positions and promotion status — calculated and laid out automatically, ready to print or email.",
+    mockup: <ReportCardMockup />,
+  },
+  {
+    icon: Clock,
+    title: "Smart Timetables",
+    desc: "Auto-generate clash-free timetables for every class, with support for double periods so subjects like English are never split apart.",
+    mockup: <TimetableMockup />,
+  },
+  {
+    icon: CalendarCheck,
+    title: "Students Register",
+    desc: "Take daily attendance per class, with an automatic boys/girls present summary for every day.",
+    mockup: <StudentsRegisterMockup />,
+  },
+  {
+    icon: UserCheck,
+    title: "Staff Attendance",
+    desc: "Staff clock in and out with location verification, and the printed sign-in register carries each teacher's real signature.",
+    mockup: <StaffAttendanceMockup />,
+  },
+  {
+    icon: DollarSign,
+    title: "Fees & Billing",
+    desc: "Track what's owed, collected, and outstanding per pupil, with statements ready to email or print.",
+    mockup: <FeesMockup />,
+  },
+  {
+    icon: BarChart3,
+    title: "Mock (BECE) Analysis",
+    desc: "Turn mock exam results into subject-by-subject breakdowns and ranked aggregate performance.",
+    mockup: <MockAnalysisMockup />,
+  },
+  {
+    icon: BookOpen,
+    title: "Homework — Text, Audio & Video",
+    desc: "Post homework as text, audio, or video, scoped to a class, and it appears instantly on parents' dashboards.",
+    mockup: <HomeworkMockup />,
+  },
+  {
+    icon: FileText,
+    title: "Lesson Notes Vetting",
+    desc: "Teachers submit weekly lesson notes and termly schemes of learning; admins vet each one with feedback.",
+    mockup: <LessonNotesMockup />,
+  },
+  {
+    icon: Bell,
+    title: "Guardian Notifications",
+    desc: "Parents get notified in-app the moment there's new homework, a report card, or an announcement for their child.",
+    mockup: <GuardianDashboardMockup />,
+  },
+];
+
+function ScreenshotsSection() {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const touchStartX = useRef(null);
+  const revealRef = useScrollReveal();
+
+  useEffect(() => {
+    if (paused) return;
+    const t = setInterval(() => setIndex((i) => (i + 1) % SCREENSHOTS.length), 5500);
+    return () => clearInterval(t);
+  }, [paused]);
+
+  const go = (dir) => {
+    setPaused(true);
+    setIndex((i) => (i + dir + SCREENSHOTS.length) % SCREENSHOTS.length);
+  };
+
+  const onTouchStart = (e) => {
+    touchStartX.current = e.touches[0].clientX;
+    setPaused(true);
+  };
+  const onTouchEnd = (e) => {
+    if (touchStartX.current === null) return;
+    const delta = e.changedTouches[0].clientX - touchStartX.current;
+    if (delta > 40) go(-1);
+    else if (delta < -40) go(1);
+    touchStartX.current = null;
+  };
+
+  const item = SCREENSHOTS[index];
+
+  return (
+    <section id="screenshots" ref={revealRef} className="reveal bg-white border-y border-stone-200 py-14">
       <div className="max-w-5xl mx-auto px-4">
         <div className="text-center mb-10">
           <h2 className="text-xs font-bold tracking-wider text-blue-700 mb-2">A CLOSER LOOK</h2>
           <p className="text-stone-500 text-sm max-w-xl mx-auto">
-            A preview of some of the screens your school will actually use, every single day.
+            Real screens from the actual platform — swipe through, or let it play.
           </p>
         </div>
-        <div className="grid sm:grid-cols-2 gap-5">
-          <ReportCardMockup />
-          <FeesMockup />
-          <MockAnalysisMockup />
-          <TeacherAttendanceMockup />
+
+        <div
+          className="relative"
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
+          <div className="bg-stone-50 rounded-2xl border border-stone-200 shadow-sm p-5 md:p-9 overflow-hidden">
+            <div key={index} className="flex flex-col md:flex-row items-center gap-6 md:gap-10 animate-screenshotFade">
+              <div className="w-full md:w-3/5 flex-shrink-0">{item.mockup}</div>
+              <div className="text-center md:text-left flex-1 min-w-0">
+                <div className="h-12 w-12 rounded-xl bg-blue-900 flex items-center justify-center text-amber-400 mb-3 mx-auto md:mx-0">
+                  <item.icon size={22} />
+                </div>
+                <h3 className="text-lg md:text-xl font-bold text-blue-900 mb-2">{item.title}</h3>
+                <p className="text-sm text-stone-600">{item.desc}</p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={() => go(-1)}
+            aria-label="Previous screen"
+            className="hidden sm:flex absolute -left-4 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white border border-stone-200 shadow items-center justify-center text-blue-800 hover:bg-stone-50"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <button
+            onClick={() => go(1)}
+            aria-label="Next screen"
+            className="hidden sm:flex absolute -right-4 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white border border-stone-200 shadow items-center justify-center text-blue-800 hover:bg-stone-50"
+          >
+            <ChevronRight size={18} />
+          </button>
+
+          <div className="flex sm:hidden justify-center gap-4 mt-4">
+            <button onClick={() => go(-1)} aria-label="Previous screen" className="h-9 w-9 rounded-full bg-white border border-stone-200 shadow flex items-center justify-center text-blue-800">
+              <ChevronLeft size={16} />
+            </button>
+            <button onClick={() => go(1)} aria-label="Next screen" className="h-9 w-9 rounded-full bg-white border border-stone-200 shadow flex items-center justify-center text-blue-800">
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex justify-center flex-wrap gap-1.5 mt-5">
+          {SCREENSHOTS.map((_, i) => (
+            <button
+              key={i}
+              onClick={() => {
+                setPaused(true);
+                setIndex(i);
+              }}
+              aria-label={`Go to screen ${i + 1}`}
+              className={`h-1.5 rounded-full transition-all ${i === index ? "w-6 bg-blue-800" : "w-1.5 bg-stone-300"}`}
+            />
+          ))}
         </div>
       </div>
     </section>
   );
 }
-
 /* ---- Feature carousel ---- */
 
 function FeaturesCarouselSection({ onSelect }) {
@@ -941,7 +1384,7 @@ function AboutSection() {
       <div className="max-w-3xl mx-auto px-4 text-center">
         <h2 className="text-xs font-bold tracking-wider text-blue-700 mb-3">ABOUT</h2>
         <p className="text-stone-600 text-sm md:text-base">
-          School Management System brings admissions, academics, attendance, timetabling, mock analysis, report
+          Adumea brings admissions, academics, attendance, timetabling, mock analysis, report
           cards and guardian communication together in one platform — built for Ghanaian schools from Creche
           through JHS, so school owners, administrators, teachers and parents can spend less time on paperwork and
           more time on learning.
@@ -1100,6 +1543,8 @@ function HomepageStyles() {
     <style>{`
       .reveal { opacity: 0; transform: translateY(16px); transition: opacity 0.6s ease, transform 0.6s ease; }
       .reveal-visible { opacity: 1; transform: translateY(0); }
+      @keyframes screenshotFade { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.animate-screenshotFade { animation: screenshotFade 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
       @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
       .animate-slideDown { animation: slideDown 0.2s ease; }
       .btn-primary { transition: background-color 0.15s ease, transform 0.06s ease; }
