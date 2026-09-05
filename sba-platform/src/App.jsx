@@ -415,8 +415,7 @@ function WardCard({ ward, profile, onRemoved }) {
   const [tab, setTab] = useState("reports");
   const [homeworkList, setHomeworkList] = useState([]);
   const [removing, setRemoving] = useState(false);
-
- useEffect(() => {
+useEffect(() => {
     (async () => {
       setLoading(true);
       const [sch, hist, ann, hw] = await Promise.all([
@@ -432,6 +431,8 @@ function WardCard({ ward, profile, onRemoved }) {
       setLoading(false);
     })();
   }, [ward.id, ward.school_id, ward.class_id]);
+
+  const guardianAccessBlocked = school && !api.schoolAllowsGuardianAccess(school, [{ id: "basic" }, { id: "standard" }, { id: "premium" }]);
   useEffect(() => {
     if (!school) return;
     (async () => {
@@ -535,7 +536,7 @@ function WardCard({ ward, profile, onRemoved }) {
     }
   };
 
-  if (loading || !school) {
+if (loading || !school) {
     return (
       <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
         <p className="text-stone-400 text-sm">Loading…</p>
@@ -543,8 +544,31 @@ function WardCard({ ward, profile, onRemoved }) {
     );
   }
 
-  const className = getSchoolClasses(school).find((c) => c.id === ward.class_id)?.name || ward.class_id;
+  if (guardianAccessBlocked) {
+    return (
+      <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+        <div className="flex items-center gap-3 mb-2">
+          {ward.photo_url ? (
+            <img src={ward.photo_url} alt={ward.name} className="h-12 w-12 rounded-full object-cover" />
+          ) : (
+            <div className="h-12 w-12 rounded-full bg-stone-100 flex items-center justify-center text-stone-400">
+              <Users size={18} />
+            </div>
+          )}
+          <div>
+            <p className="font-semibold text-stone-800">{ward.name}</p>
+            <p className="text-xs text-stone-500">{school.name}</p>
+          </div>
+        </div>
+        <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+          This school's current plan doesn't include parent/guardian access. Please contact the school directly for
+          updates on {ward.name}.
+        </p>
+      </section>
+    );
+  }
 
+  const className = getSchoolClasses(school).find((c) => c.id === ward.class_id)?.name || ward.class_id;
   return (
     <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
       <div className="flex items-center justify-between gap-3 mb-4">
@@ -845,29 +869,56 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
     return schoolClasses.filter((c) => myClassIds.includes(c.id));
   }, [isAdmin, myClassIds, schoolClasses]);
 
-  const tabs = [
-    { id: "overview", label: "Dashboard", icon: LayoutDashboard },
-    isAdmin && { id: "setup", label: "Setup", icon: Settings },
-   isAdmin && { id: "teachers", label: "Staff", icon: UserCog },
-    isAdmin && { id: "fees", label: "Fees", icon: DollarSign },
-    isAdmin && { id: "admissions", label: "Admissions", icon: UserPlus },
-    isAdmin && { id: "billing", label: "Billing", icon: CreditCard },
-    isAdmin && { id: "teacherAttendance", label: "Teacher Attendance", icon: UserCheck },
-    { id: "students", label: "Students", icon: Users },
-    isAdmin && { id: "pastStudents", label: "Past Students", icon: GraduationCap },
-    { id: "attendance", label: "Students Register", icon: CalendarCheck },
-    { id: "announcements", label: "Announcements", icon: Megaphone },
-    { id: "homework", label: "Homework", icon: BookOpen },
-    { id: "lessonNotes", label: "Lesson Notes", icon: FileText },
-    { id: "timetable", label: "Timetable", icon: Clock },
-    { id: "sba", label: "Class Assessment Scores", icon: ListChecks },
-    { id: "scores", label: "SBA", icon: ClipboardList },
-    { id: "progress", label: "Progress", icon: TrendingUp },
-    { id: "mock", label: "Mock (BECE)", icon: BarChart3 },
-    { id: "reports", label: "Report Cards", icon: Printer },
-    { id: "signature", label: "Settings", icon: PenTool },
-  ].filter(Boolean);
-
+ const tabGroups = [
+    {
+      label: null, // ungrouped — always shown first, no heading
+      items: [{ id: "overview", label: "Dashboard", icon: LayoutDashboard }],
+    },
+    {
+      label: "People",
+      items: [
+        isAdmin && { id: "admissions", label: "Admissions", icon: UserPlus },
+        { id: "students", label: "Students", icon: Users },
+        isAdmin && { id: "pastStudents", label: "Past Students", icon: GraduationCap },
+        isAdmin && { id: "teachers", label: "Staff", icon: UserCog },
+      ].filter(Boolean),
+    },
+    {
+      label: "Academics",
+      items: [
+        { id: "sba", label: "Class Assessment Scores", icon: ListChecks },
+        { id: "scores", label: "SBA", icon: ClipboardList },
+        { id: "progress", label: "Progress", icon: TrendingUp },
+        { id: "mock", label: "Mock (BECE)", icon: BarChart3 },
+        { id: "reports", label: "Report Cards", icon: Printer },
+        { id: "timetable", label: "Timetable", icon: Clock },
+      ],
+    },
+    {
+      label: "Operations",
+      items: [
+        { id: "attendance", label: "Students Register", icon: CalendarCheck },
+        isAdmin && { id: "teacherAttendance", label: "Teacher Attendance", icon: UserCheck },
+        isAdmin && { id: "fees", label: "Fees", icon: DollarSign },
+        isAdmin && { id: "billing", label: "Billing", icon: CreditCard },
+      ].filter(Boolean),
+    },
+    {
+      label: "Communication",
+      items: [
+        { id: "announcements", label: "Announcements", icon: Megaphone },
+        { id: "homework", label: "Homework", icon: BookOpen },
+        { id: "lessonNotes", label: "Lesson Notes", icon: FileText },
+      ],
+    },
+    {
+      label: "Settings",
+      items: [
+        isAdmin && { id: "setup", label: "Setup", icon: Settings },
+        { id: "signature", label: "Settings", icon: PenTool },
+      ].filter(Boolean),
+    },
+  ]; 
   return (
     <div className="min-h-screen bg-gradient-to-br from-stone-100 via-stone-100 to-blue-50">
       {school.is_demo && (
@@ -955,31 +1006,42 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
             </button>
           </div>
           <nav
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 px-3 space-y-0.5"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-4 px-3 space-y-4"
             style={{ WebkitOverflowScrolling: "touch" }}
           >
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  setActiveTab(t.id);
-                  setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-left whitespace-nowrap transition-all duration-150 ${
-                  activeTab === t.id
-                    ? "bg-blue-700/90 text-white shadow-sm"
-                    : "text-blue-200/90 hover:text-white hover:bg-white/10"
-                }`}
-              >
-                <span
-                  className={`flex items-center justify-center h-7 w-7 rounded-md flex-shrink-0 transition-colors ${
-                    activeTab === t.id ? "bg-amber-400 text-blue-950" : "bg-white/5 text-blue-200/80"
-                  }`}
-                >
-                  <t.icon size={15} />
-                </span>
-                {t.label}
-              </button>
+            {tabGroups.map((group, gi) => (
+              <div key={group.label || `group-${gi}`}>
+                {group.label && (
+                  <p className="px-3.5 mb-1 text-[10px] font-semibold uppercase tracking-wider text-blue-300/60">
+                    {group.label}
+                  </p>
+                )}
+                <div className="space-y-0.5">
+                  {group.items.map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => {
+                        setActiveTab(t.id);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-left whitespace-nowrap transition-all duration-150 ${
+                        activeTab === t.id
+                          ? "bg-blue-700/90 text-white shadow-sm"
+                          : "text-blue-200/90 hover:text-white hover:bg-white/10"
+                      }`}
+                    >
+                      <span
+                        className={`flex items-center justify-center h-7 w-7 rounded-md flex-shrink-0 transition-colors ${
+                          activeTab === t.id ? "bg-amber-400 text-blue-950" : "bg-white/5 text-blue-200/80"
+                        }`}
+                      >
+                        <t.icon size={15} />
+                      </span>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </nav>
         </aside>
@@ -1007,8 +1069,8 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
             {activeTab === "announcements" && (
               <AnnouncementsTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} plans={billingPlans} showToast={showToast} />
             )}
-            {activeTab === "homework" && (
-  <HomeworkTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
+           {activeTab === "homework" && (
+  <HomeworkTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} plans={billingPlans} showToast={showToast} />
 )}
 {activeTab === "lessonNotes" && (
   <LessonNotesTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
@@ -5301,7 +5363,8 @@ function AnnouncementsTab({ school, classes, profile, isAdmin, plans, showToast 
 /* it appears automatically on that class's guardian dashboards.        */
 /* ------------------------------------------------------------------ */
 
-function HomeworkTab({ school, classes, profile, isAdmin, showToast }) {
+function HomeworkTab({ school, classes, profile, isAdmin, plans, showToast }) {
+  const allowsMedia = api.schoolAllowsHomeworkMedia(school, plans);
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -5336,18 +5399,24 @@ function HomeworkTab({ school, classes, profile, isAdmin, showToast }) {
     setMediaFile(null);
     setUploadNote("");
   };
-
-  const post = async (e) => {
+const post = async (e) => {
     e.preventDefault();
     if (!title.trim() || !classId) return;
+    if (mediaFile && !allowsMedia) {
+      const isImage = mediaFile.type.startsWith("image/");
+      if (!isImage) {
+        alert("Audio and video homework require the Premium plan. Please attach a picture instead, or ask your admin to upgrade the school's plan.");
+        return;
+      }
+    }
     setPosting(true);
     try {
       let mediaUrl = null;
-let mediaType = null;
-if (mediaFile) {
-  const isVideo = mediaFile.type.startsWith("video/");
-  const isAudio = mediaFile.type.startsWith("audio/");
-  const isImage = mediaFile.type.startsWith("image/");
+      let mediaType = null;
+      if (mediaFile) {
+        const isVideo = mediaFile.type.startsWith("video/");
+        const isAudio = mediaFile.type.startsWith("audio/");
+        const isImage = mediaFile.type.startsWith("image/");
   mediaType = isVideo ? "video" : isAudio ? "audio" : isImage ? "image" : null;
   const ext = api.fileExt(mediaFile);
   const path = `${school.id}/${classId}/${Date.now()}.${isVideo ? "webm" : ext}`;
@@ -5433,8 +5502,18 @@ if (mediaFile) {
           <Field label="Instructions (optional)">
             <textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Type out the homework here…" />
           </Field>
-          <Field label="Attach a picture, audio, or video (optional)">
-  <input type="file" accept="image/*,audio/*,video/*" className="input" onChange={(e) => setMediaFile(e.target.files?.[0] || null)} />
+         <Field label={allowsMedia ? "Attach a picture, audio, or video (optional)" : "Attach a picture (optional)"}>
+  <input
+    type="file"
+    accept={allowsMedia ? "image/*,audio/*,video/*" : "image/*"}
+    className="input"
+    onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
+  />
+  {!allowsMedia && (
+    <p className="text-xs text-stone-400 mt-1">
+      Audio and video homework require the Premium plan — your school's current plan supports text and pictures only.
+    </p>
+  )}
 </Field>
           <button type="submit" disabled={posting} className="btn-primary disabled:opacity-50">
             {posting ? uploadNote || "Posting…" : "Post homework"}

@@ -769,6 +769,21 @@ export function schoolCanSendEmail(school, plans) {
   if (!planAllowsEmail(plan)) return false;
   return (school.emails_sent_this_period || 0) < plan.monthly_email_quota;
 }
+// Whether this school's plan allows guardian/parent access at all.
+// Basic plan blocks it outright — no guardian can log in or be linked.
+export function schoolAllowsGuardianAccess(school, plans) {
+  if (!school) return false;
+  const plan = plans?.find((p) => p.id === school.billing_plan_id);
+  return plan?.id !== "basic";
+}
+
+// Whether this school's plan allows audio/video homework attachments.
+// Standard allows text + pictures only; Premium allows everything.
+export function schoolAllowsHomeworkMedia(school, plans) {
+  if (!school) return false;
+  const plan = plans?.find((p) => p.id === school.billing_plan_id);
+  return plan?.id === "premium";
+}
 
 export async function fetchTeacherAttendanceForDate(schoolId, date) {
   const { data, error } = await supabase.from("teacher_attendance").select("*").eq("school_id", schoolId).eq("attendance_date", date);
