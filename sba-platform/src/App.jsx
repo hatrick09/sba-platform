@@ -834,6 +834,8 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
   const [activeTab, setActiveTab] = useState(isAdmin ? "overview" : "scores");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const [viewingYear, setViewingYear] = useState(school.academic_year);
+const [academicYears, setAcademicYears] = useState([school.academic_year]);
   const [myClassIds, setMyClassIds] = useState(null); // null = admin (all), array = teacher's classes
   const [billingPlans, setBillingPlans] = useState([]);
 
@@ -852,6 +854,16 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
       setMyClassIds(rows.filter((r) => r.teacher_id === profile.id).map((r) => r.class_id));
     })();
   }, [isAdmin, school.id, profile.id]);
+
+  useEffect(() => {
+  api.fetchDistinctAcademicYears(school.id).then((years) => {
+    setAcademicYears(Array.from(new Set([school.academic_year, ...years])));
+  });
+}, [school.id, school.academic_year]);
+
+useEffect(() => {
+  setViewingYear(school.academic_year);
+}, [school.academic_year]);
 
   // Loaded once here (rather than per-tab) so both the pupil-photo gate in
   // StudentsTab and the plan picker in BillingTab share the same data.
@@ -873,6 +885,13 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
     {
       label: null, // ungrouped — always shown first, no heading
       items: [{ id: "overview", label: "Dashboard", icon: LayoutDashboard }],
+    },
+    {
+      label: "Settings",
+      items: [
+        isAdmin && { id: "setup", label: "Setup", icon: Settings },
+        { id: "signature", label: "My Profile", icon: PenTool },
+      ].filter(Boolean),
     },
     {
       label: "People",
@@ -911,13 +930,7 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
         { id: "lessonNotes", label: "Lesson Notes", icon: FileText },
       ],
     },
-    {
-      label: "Settings",
-      items: [
-        isAdmin && { id: "setup", label: "Setup", icon: Settings },
-        { id: "signature", label: "Settings", icon: PenTool },
-      ].filter(Boolean),
-    },
+    
   ]; 
   return (
     <div className="min-h-screen bg-gradient-to-br from-stone-100 via-stone-100 to-blue-50">
@@ -965,8 +978,8 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
   {new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
 </p>
 <p className="text-xs text-blue-300">
-  {school.academic_year} · {school.current_term} · {profile.full_name} ({profile.role})
-</p>
+              {school.current_term} · {profile.full_name} ({profile.role})
+            </p>
             </div>
           </div>
          <div className="flex items-center gap-3">
@@ -1045,9 +1058,31 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
             ))}
           </nav>
         </aside>
-
-        <main className="flex-1 min-w-0 p-4 md:p-6">
+<main className="flex-1 min-w-0 p-4 md:p-6">
         <div className="max-w-6xl mx-auto">
+        <div className="mb-4 flex items-center justify-between flex-wrap gap-2 bg-white border border-stone-200 rounded-lg px-4 py-2.5 shadow-sm">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-stone-500">Viewing academic year:</span>
+            <select
+              value={viewingYear}
+              onChange={(e) => setViewingYear(e.target.value)}
+              className="text-sm font-semibold text-blue-900 border border-stone-300 rounded-md px-2 py-1 bg-white"
+            >
+              {academicYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          {viewingYear !== school.academic_year ? (
+            <span className="bg-amber-400 text-blue-950 text-xs font-semibold px-3 py-1 rounded-full">
+              Viewing a past year — data shown across all tabs is from {viewingYear}
+            </span>
+          ) : (
+            <span className="text-xs text-stone-400">Current year — {school.academic_year}</span>
+          )}
+        </div>
         {!hasAccess && activeTab !== "billing" ? (
           <ExpiredAccessNotice isAdmin={isAdmin} onGoToBilling={() => setActiveTab("billing")} />
         ) : (
@@ -1055,7 +1090,7 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
             {activeTab === "overview" && <OverviewTab school={school} showToast={showToast} />}
             {activeTab === "setup" && isAdmin && <SetupTab school={school} refreshSchool={refreshSchool} showToast={showToast} />}
             {activeTab === "teachers" && isAdmin && <TeachersTab school={school} showToast={showToast} />}
-            {activeTab === "fees" && isAdmin && <FeesTab school={school} classes={schoolClasses} plans={billingPlans} showToast={showToast} />}
+            {activeTab === "fees" && isAdmin && <FeesTab school={school} classes={schoolClasses} plans={billingPlans} year={viewingYear}  showToast={showToast} />}
             {activeTab === "admissions" && isAdmin && <AdmissionsTab school={school} refreshSchool={refreshSchool} showToast={showToast} />}
             {activeTab === "billing" && isAdmin && <BillingTab school={school} plans={billingPlans} refreshSchool={refreshSchool} showToast={showToast} />}
             {activeTab === "teacherAttendance" && isAdmin && <TeacherAttendanceTab school={school} refreshSchool={refreshSchool} showToast={showToast} />}
@@ -1064,7 +1099,7 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
             )}
             {activeTab === "pastStudents" && isAdmin && <PastStudentsTab school={school} classes={schoolClasses} showToast={showToast} />}
             {activeTab === "attendance" && (
-              <AttendanceTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
+              <AttendanceTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} year={viewingYear}  showToast={showToast} />
             )}
             {activeTab === "announcements" && (
               <AnnouncementsTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} plans={billingPlans} showToast={showToast} />
@@ -1077,16 +1112,16 @@ function Dashboard({ profile, school, signOut, refreshSchool, reloadProfile }) {
 )}
             {activeTab === "timetable" && <TimetableTab school={school} classes={availableClasses} isAdmin={isAdmin} showToast={showToast} />}
             {activeTab === "sba" && (
-              <SbaTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
+              <SbaTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} year={viewingYear}  showToast={showToast} />
             )}
             {activeTab === "scores" && (
-              <ScoresTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
+              <ScoresTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} year={viewingYear}  showToast={showToast} />
             )}
             {activeTab === "progress" && (
-              <ProgressTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />
+              <ProgressTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} year={viewingYear}  showToast={showToast} />
             )}
-            {activeTab === "mock" && <MockTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} showToast={showToast} />}
-            {activeTab === "reports" && <ReportsTab school={school} classes={availableClasses} isAdmin={isAdmin} plans={billingPlans} />}
+            {activeTab === "mock" && <MockTab school={school} classes={availableClasses} profile={profile} isAdmin={isAdmin} year={viewingYear}  showToast={showToast} />}
+            {activeTab === "reports" && <ReportsTab school={school} classes={availableClasses} isAdmin={isAdmin} plans={billingPlans} year={viewingYear}  />}
             {activeTab === "signature" && <AccountTab school={school} profile={profile} reloadProfile={reloadProfile} showToast={showToast} />}
           </div>
         )}
@@ -1932,6 +1967,7 @@ const saveLocation = async () => {
           {savingStreams ? "Saving…" : "Save streams"}
         </button>
       </section>
+      <PromoteStudentsSection school={school} refreshSchool={refreshSchool} showToast={showToast} />
       <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
   <h2 className="font-semibold text-stone-800 mb-1">Attitude, Interest & Conduct defaults</h2>
   <p className="text-xs text-stone-500 mb-3">
@@ -2007,7 +2043,191 @@ const saveLocation = async () => {
     </div>
   );
 }
+function PromoteStudentsSection({ school, refreshSchool, showToast }) {
+  const [newYear, setNewYear] = useState("");
+  const [sourceTerm, setSourceTerm] = useState(school.current_term);
+  const [computing, setComputing] = useState(false);
+  const [preview, setPreview] = useState(null); // { rows: [{student, className, outcome, nextClassId}] }
+  const [running, setRunning] = useState(false);
+  const [results, setResults] = useState(null);
 
+  const schoolClasses = useMemo(() => getSchoolClasses(school), [school]);
+
+  const computePreview = async () => {
+    if (!newYear.trim()) {
+      alert("Enter the new academic year first (e.g. 2026/2027).");
+      return;
+    }
+    setComputing(true);
+    try {
+      const allStudents = await api.fetchStudents(school.id);
+      const records = await api.fetchRecords(school.id, school.academic_year, sourceTerm);
+      const recordsMap = {};
+      records.forEach((r) => { recordsMap[r.student_id] = r; });
+
+      const overridesByClass = {};
+      for (const c of schoolClasses) {
+        const row = await api.fetchPromotionOverride(school.id, c.id, school.academic_year, sourceTerm);
+        overridesByClass[c.id] = Boolean(row?.promote_all);
+      }
+
+      const rows = allStudents.map((s) => {
+        const base = baseClassId(s.class_id);
+        const suffix = s.class_id.length > base.length ? s.class_id.slice(base.length) : "";
+        const subjects = school.class_subjects[base] || [];
+        const rec = recordsMap[s.id];
+        const percent = rec ? computeStudentPercent(rec, subjects) : null;
+        const promoteAll = overridesByClass[s.class_id];
+        const className = schoolClasses.find((c) => c.id === s.class_id)?.name || s.class_id;
+
+        let outcome, nextClassId;
+        if (percent === null && !promoteAll) {
+          outcome = "no_data";
+          nextClassId = s.class_id;
+        } else if (promoteAll || percent >= (school.promotion_threshold ?? 40)) {
+          const nextBase = NEXT_CLASS_ID[base];
+          if (nextBase) {
+            outcome = "promoted";
+            nextClassId = nextBase + suffix;
+          } else {
+            outcome = "graduated"; // JHS3 with no next class
+            nextClassId = null;
+          }
+        } else {
+          outcome = "repeats";
+          nextClassId = s.class_id;
+        }
+
+        return { student: s, className, percent, outcome, nextClassId };
+      });
+
+      setPreview({ rows });
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setComputing(false);
+    }
+  };
+
+  const runPromotion = async () => {
+    if (!confirm(
+      `This will move ${preview.rows.filter((r) => r.outcome === "promoted").length} student(s) to their next class, ` +
+      `graduate ${preview.rows.filter((r) => r.outcome === "graduated").length} JHS3 student(s), leave ` +
+      `${preview.rows.filter((r) => r.outcome === "repeats").length} repeating, and flag ` +
+      `${preview.rows.filter((r) => r.outcome === "no_data").length} with no data for manual review. ` +
+      `The school's academic year will change to ${newYear} (Term 1). This cannot be easily undone. Continue?`
+    )) return;
+
+    setRunning(true);
+    const outcomes = [];
+    try {
+      for (const row of preview.rows) {
+        try {
+          if (row.outcome === "promoted") {
+            await api.updateStudent(row.student.id, { class_id: row.nextClassId });
+          } else if (row.outcome === "graduated") {
+            await api.markStudentLeft(row.student.id, { status: "graduated", left_date: todayISO(), left_reason: null, transferred_to: null });
+          }
+          // "repeats" and "no_data" — no change to class_id
+          outcomes.push({ name: row.student.name, outcome: row.outcome, status: "ok" });
+        } catch (err) {
+          outcomes.push({ name: row.student.name, outcome: row.outcome, status: "failed", error: err.message });
+        }
+      }
+      await api.updateSchool(school.id, { academic_year: newYear.trim(), current_term: "Term 1" });
+      await refreshSchool();
+      setResults(outcomes);
+      showToast("Promotion complete");
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <section className="bg-white rounded-lg border border-stone-200 p-4 md:p-5">
+      <h2 className="font-semibold text-stone-800 mb-1">Promote Students & Start New Academic Year</h2>
+      <p className="text-xs text-stone-500 mb-3">
+        Run this once, at the end of the academic year. It reviews each student's average score for the term you
+        pick below (or a school-wide "promote everyone" override, if set for their class), moves passing students to
+        their next class, graduates passing JHS 3 students to Past Students, and leaves anyone below the promotion
+        threshold in their current class to repeat. Students with no scores recorded are flagged for you to decide
+        on manually — nothing is moved for them automatically.
+      </p>
+      <div className="grid sm:grid-cols-2 gap-3 mb-3">
+        <Field label="Base promotion on this term's results">
+          <select className="input" value={sourceTerm} onChange={(e) => setSourceTerm(e.target.value)}>
+            {TERMS.map((t) => (<option key={t}>{t}</option>))}
+          </select>
+        </Field>
+        <Field label="New academic year">
+          <input className="input" value={newYear} onChange={(e) => setNewYear(e.target.value)} placeholder="e.g. 2026/2027" />
+        </Field>
+      </div>
+      <button onClick={computePreview} disabled={computing} className="btn-secondary disabled:opacity-50">
+        {computing ? "Calculating…" : "Preview promotion"}
+      </button>
+
+      {preview && !results && (
+        <div className="mt-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-center text-xs">
+            <div className="bg-blue-50 rounded-md py-2">
+              <div className="font-semibold text-blue-900">{preview.rows.filter((r) => r.outcome === "promoted").length}</div>
+              <div className="text-stone-500">Promoted</div>
+            </div>
+            <div className="bg-amber-50 rounded-md py-2">
+              <div className="font-semibold text-amber-800">{preview.rows.filter((r) => r.outcome === "graduated").length}</div>
+              <div className="text-stone-500">Graduated</div>
+            </div>
+            <div className="bg-red-50 rounded-md py-2">
+              <div className="font-semibold text-red-700">{preview.rows.filter((r) => r.outcome === "repeats").length}</div>
+              <div className="text-stone-500">Repeats</div>
+            </div>
+            <div className="bg-stone-100 rounded-md py-2">
+              <div className="font-semibold text-stone-700">{preview.rows.filter((r) => r.outcome === "no_data").length}</div>
+              <div className="text-stone-500">No data</div>
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto border border-stone-200 rounded-md divide-y divide-stone-100 mb-3">
+            {preview.rows.map((r) => (
+              <div key={r.student.id} className="flex items-center justify-between px-3 py-1.5 text-xs">
+                <span>{r.student.name} <span className="text-stone-400">({r.className})</span></span>
+                <span className={
+                  r.outcome === "promoted" ? "text-blue-700 font-medium" :
+                  r.outcome === "graduated" ? "text-amber-700 font-medium" :
+                  r.outcome === "repeats" ? "text-red-600 font-medium" : "text-stone-400"
+                }>
+                  {r.outcome === "no_data" ? "No data — review manually" : r.outcome}
+                  {r.percent !== null && ` (${r.percent.toFixed(1)}%)`}
+                </span>
+              </div>
+            ))}
+          </div>
+          <button onClick={runPromotion} disabled={running} className="btn-primary disabled:opacity-50">
+            {running ? "Promoting…" : `Confirm & Promote ${preview.rows.length} Student(s)`}
+          </button>
+        </div>
+      )}
+
+      {results && (
+        <div className="mt-4">
+          <p className="text-sm text-blue-700 mb-2">Done — {school.academic_year} is now the current academic year.</p>
+          <div className="max-h-64 overflow-y-auto border border-stone-200 rounded-md divide-y divide-stone-100">
+            {results.map((r, i) => (
+              <div key={i} className="flex items-center justify-between px-3 py-1.5 text-xs">
+                <span>{r.name}</span>
+                <span className={r.status === "ok" ? "text-blue-700" : "text-red-600"}>
+                  {r.status === "ok" ? r.outcome : `Failed: ${r.error}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 /* ------------------------------------------------------------------ */
 /* Academic Assessment Settings (part of Setup, admin only)             */
 /* ------------------------------------------------------------------ */
@@ -2989,10 +3209,9 @@ function AccountTab({ school, profile, reloadProfile, showToast }) {
 /* Fees & Finance                                                       */
 /* ------------------------------------------------------------------ */
 
-function FeesTab({ school, classes, plans, showToast }) {
+function FeesTab({ school, classes, plans,year, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [term, setTerm] = useState(school.current_term);
-  const [year, setYear] = useState(school.academic_year);
   const [mode, setMode] = useState("structure"); // structure | payments
   const [feeItems, setFeeItems] = useState([]);
   const [students, setStudents] = useState([]);
@@ -3140,6 +3359,12 @@ function FeesTab({ school, classes, plans, showToast }) {
       setSendingStatementFor("");
     }
   };
+  const [academicYears, setAcademicYears] = useState([school.academic_year]);
+useEffect(() => {
+  api.fetchDistinctAcademicYears(school.id).then((years) => {
+    setAcademicYears(Array.from(new Set([school.academic_year, ...years])));
+  });
+}, [school.id, school.academic_year]);
 
   const [bulkEmailRun, setBulkEmailRun] = useState(null); // { total, results: [] } | null
   const studentsWithEmail = students.filter((s) => s.guardian_email);
@@ -3211,7 +3436,13 @@ function FeesTab({ school, classes, plans, showToast }) {
             </select>
           </Field>
           <Field label="Academic year">
-            <input className="input" value={year} onChange={(e) => setYear(e.target.value)} />
+            <select className="input" value={year} onChange={(e) => setYear(e.target.value)}>
+              {academicYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
       </section>
@@ -4893,9 +5124,9 @@ function PastStudentsTab({ school, classes, showToast }) {
 /* ------------------------------------------------------------------ */
 /* Daily attendance register                                            */
 /* ------------------------------------------------------------------ */
-
-function AttendanceTab({ school, classes, profile, isAdmin, showToast }) {
+function AttendanceTab({ school, classes, profile, isAdmin, year, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
+  const [term, setTerm] = useState(school.current_term);
   const [date, setDate] = useState(todayISO());
   const [students, setStudents] = useState([]);
   const [records, setRecords] = useState({}); // student_id -> row
@@ -4934,14 +5165,13 @@ function AttendanceTab({ school, classes, profile, isAdmin, showToast }) {
   useEffect(() => {
     load();
   }, [load]);
-
-  useEffect(() => {
-    if (!classId) return;
-    api.fetchDailyAttendanceForTerm(school.id, classId, school.academic_year, school.current_term).then((rows) => {
-      setTermDatesRecorded(new Set(rows.map((r) => r.attendance_date)).size);
-    });
-  }, [school.id, classId, school.academic_year, school.current_term, records]);
-
+useEffect(() => {
+  if (!classId) return;
+  api.fetchDailyAttendanceForTerm(school.id, classId, year, term).then((rows) => {
+    setTermDatesRecorded(new Set(rows.map((r) => r.attendance_date)).size);
+  });
+}, [school.id, classId, year, term, records]);
+  
   const mark = async (studentId, status) => {
     setSavingKey(studentId);
     try {
@@ -4961,6 +5191,8 @@ function AttendanceTab({ school, classes, profile, isAdmin, showToast }) {
       setSavingKey("");
     }
   };
+  
+
 
   const markAllPresent = async () => {
     if (students.length === 0) return;
@@ -4989,8 +5221,15 @@ const totalGirls = students.filter((s) => s.gender === "F").length;
               ))}
             </select>
           </Field>
+          
+<Field label="Term">
+  <select className="input" value={term} onChange={(e) => setTerm(e.target.value)}>
+    {TERMS.map((t) => (<option key={t}>{t}</option>))}
+  </select>
+</Field>
           <Field label="Date">
             <input type="date" className="input" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
+            
           </Field>
         </div>
 
@@ -6750,11 +6989,10 @@ await api.bulkUpsertTimetableEntries(rows);
 /* (componentScores here, examScore on the SBA tab).                       */
 /* ------------------------------------------------------------------ */
 
-function SbaTab({ school, classes, profile, isAdmin, showToast }) {
+function SbaTab({ school, classes, profile, isAdmin, year, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [importingExcel, setImportingExcel] = useState(false);
   const [term, setTerm] = useState(school.current_term);
-  const [year, setYear] = useState(school.academic_year);
   const [subject, setSubject] = useState("");
   const [students, setStudents] = useState([]);
   const [records, setRecords] = useState({});
@@ -6933,9 +7171,7 @@ const importComponentScores = async (e) => {
               ))}
             </select>
           </Field>
-          <Field label="Academic year">
-            <input className="input" value={year} onChange={(e) => setYear(e.target.value)} />
-          </Field>
+          
         </div>
         <div className="mt-3 flex items-center gap-2 flex-wrap">
           <span className="text-xs text-stone-500">Subject:</span>
@@ -7048,11 +7284,10 @@ const convertedSba = result.sbaScore !== null ? (result.sbaScore * scheme.sbaWei
 /* Scores tab                                                           */
 /* ------------------------------------------------------------------ */
 
-function ScoresTab({ school, classes, profile, isAdmin, showToast }) {
+function ScoresTab({ school, classes, profile, isAdmin, year, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [importingExcel, setImportingExcel] = useState(false);
   const [term, setTerm] = useState(school.current_term);
-  const [year, setYear] = useState(school.academic_year);
   const [mode, setMode] = useState("subject");
   const [subject, setSubject] = useState("");
   const [students, setStudents] = useState([]);
@@ -7492,9 +7727,7 @@ const importTraits = async (e) => {
               ))}
             </select>
           </Field>
-          <Field label="Academic year">
-            <input className="input" value={year} onChange={(e) => setYear(e.target.value)} />
-          </Field>
+          
          <div className="sm:col-span-1" />
         </div>
         <div className="mt-3 flex items-center gap-2 flex-wrap">
@@ -7796,7 +8029,7 @@ const importTraits = async (e) => {
 /* Mock (BECE candidate) scoring — JHS 3, all streams combined          */
 /* ------------------------------------------------------------------ */
 
-function MockTab({ school, classes, profile, isAdmin, showToast }) {
+function MockTab({ school, classes, profile, isAdmin, year, showToast }) {
   // Mock is a single combined event for every JHS 3 stream together — the
   // whole point is comparing candidates against each other regardless of
   // which stream they're in, so this is deliberately NOT scoped to one
@@ -7804,7 +8037,6 @@ function MockTab({ school, classes, profile, isAdmin, showToast }) {
   const jhs3Classes = useMemo(() => classes.filter((c) => baseClassId(c.id) === "jhs3"), [classes]);
   const subjects = school.class_subjects["jhs3"] || [];
 
-  const [year, setYear] = useState(school.academic_year);
   const [mockLabel, setMockLabel] = useState("Mock 1");
   const [existingLabels, setExistingLabels] = useState([]);
   const [subject, setSubject] = useState("");
@@ -7973,9 +8205,7 @@ function MockTab({ school, classes, profile, isAdmin, showToast }) {
           subject (no separate Class Score / Exam Score split).
         </p>
         <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Academic year">
-            <input className="input" value={year} onChange={(e) => setYear(e.target.value)} />
-          </Field>
+          
           <Field label="Mock (e.g. Mock 1, Mock 2)">
             <input className="input" value={mockLabel} onChange={(e) => setMockLabel(e.target.value)} placeholder="Mock 1" />
           </Field>
@@ -8254,12 +8484,12 @@ function diffStudentData(prevData, latestData) {
 /* Progress tab (admin & teachers) — term-over-term comparison          */
 /* ------------------------------------------------------------------ */
 
-function ProgressTab({ school, classes, profile, isAdmin, showToast }) {
+function ProgressTab({ school, classes, profile, isAdmin, year, academicYears, showToast }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [prevTerm, setPrevTerm] = useState(TERMS[0]);
-  const [prevYear, setPrevYear] = useState(school.academic_year);
-  const [latestTerm, setLatestTerm] = useState(school.current_term);
-  const [latestYear, setLatestYear] = useState(school.academic_year);
+const [prevYear, setPrevYear] = useState(year);
+const [latestTerm, setLatestTerm] = useState(school.current_term);
+const latestYear = year;
   const [students, setStudents] = useState([]);
   const [prevRecords, setPrevRecords] = useState({});
   const [latestRecords, setLatestRecords] = useState({});
@@ -8361,8 +8591,10 @@ function ProgressTab({ school, classes, profile, isAdmin, showToast }) {
             </select>
           </Field>
           <Field label="From year">
-            <input className="input" value={prevYear} onChange={(e) => setPrevYear(e.target.value)} />
-          </Field>
+  <select className="input" value={prevYear} onChange={(e) => setPrevYear(e.target.value)}>
+    {academicYears.map((y) => (<option key={y} value={y}>{y}</option>))}
+  </select>
+</Field>
           <Field label="To term">
             <select className="input" value={latestTerm} onChange={(e) => setLatestTerm(e.target.value)}>
               {TERMS.map((t) => (
@@ -8371,8 +8603,8 @@ function ProgressTab({ school, classes, profile, isAdmin, showToast }) {
             </select>
           </Field>
           <Field label="To year">
-            <input className="input" value={latestYear} onChange={(e) => setLatestYear(e.target.value)} />
-          </Field>
+  <div className="input bg-stone-50 text-stone-500">{latestYear}</div>
+</Field>
         </div>
       </section>
 
@@ -8520,10 +8752,9 @@ function ProgressTab({ school, classes, profile, isAdmin, showToast }) {
   );
 }
 
-function ReportsTab({ school, classes, isAdmin, plans }) {
+function ReportsTab({ school, classes, isAdmin, plans, year }) {
   const [classId, setClassId] = useState(classes[0]?.id || "");
   const [term, setTerm] = useState(school.current_term);
-  const [year, setYear] = useState(school.academic_year);
   const [selected, setSelected] = useState([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [students, setStudents] = useState([]);
@@ -8532,6 +8763,7 @@ function ReportsTab({ school, classes, isAdmin, plans }) {
   const [admins, setAdmins] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [teacherClasses, setTeacherClasses] = useState([]);
+  const [academicYears, setAcademicYears] = useState([school.academic_year]);
 
   useEffect(() => {
     if (!classes.find((c) => c.id === classId)) setClassId(classes[0]?.id || "");
@@ -8548,6 +8780,12 @@ function ReportsTab({ school, classes, isAdmin, plans }) {
       setTeacherClasses(tc);
     })();
   }, [school.id]);
+  
+  useEffect(() => {
+  api.fetchDistinctAcademicYears(school.id).then((years) => {
+    setAcademicYears(Array.from(new Set([school.academic_year, ...years])));
+  });
+}, [school.id, school.academic_year]);
 
   const headTeacherProfile = useMemo(() => admins.find((a) => a.signature_url) || admins[0] || null, [admins]);
   const classTeacherProfile = useMemo(() => {
@@ -8753,8 +8991,14 @@ function ReportsTab({ school, classes, isAdmin, plans }) {
             </select>
           </Field>
           <Field label="Academic year">
-            <input className="input" value={year} onChange={(e) => setYear(e.target.value)} />
-          </Field>
+  <select className="input" value={year} onChange={(e) => setYear(e.target.value)}>
+    {academicYears.map((y) => (
+      <option key={y} value={y}>
+        {y}
+      </option>
+    ))}
+  </select>
+</Field>
         </div>
 
         {loading ? (

@@ -1872,7 +1872,7 @@ function GuardianSignup({ onBack, onLogin }) {
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [done, setDone] = useState(false);
 
-  const submit = async (e) => {
+ const submit = async (e) => {
     e.preventDefault();
     setError("");
     if (form.password !== form.confirmPassword) {
@@ -1881,6 +1881,27 @@ function GuardianSignup({ onBack, onLogin }) {
     }
     setBusy(true);
     try {
+      // Look up which school this access code belongs to, and block the
+      // whole signup up front if that school's plan doesn't include
+      // guardian access (Basic plan) — before creating any auth account.
+      const { data: studentRow, error: studentErr } = await supabase
+        .from("students")
+        .select("school_id")
+        .eq("guardian_access_code", form.accessCode.trim().toUpperCase())
+        .maybeSingle();
+      if (studentErr) throw studentErr;
+      if (!studentRow) throw new Error("That access code wasn't recognized. Double check it with your child's school.");
+
+      const { data: schoolRow, error: schoolErr } = await supabase
+        .from("schools")
+        .select("billing_plan_id")
+        .eq("id", studentRow.school_id)
+        .single();
+      if (schoolErr) throw schoolErr;
+      if (schoolRow.billing_plan_id === "basic") {
+        throw new Error("This school's current plan doesn't include parent/guardian access. Please contact the school for more information.");
+      }
+
       const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
         email: form.email,
         password: form.password,

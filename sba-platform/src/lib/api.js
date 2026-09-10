@@ -543,6 +543,11 @@ export async function linkGuardianToStudent(accessCode) {
   if (error) throw error;
   return data;
 }
+export async function fetchDistinctAcademicYears(schoolId) {
+  const { data, error } = await supabase.from("score_records").select("academic_year").eq("school_id", schoolId);
+  if (error) throw error;
+  return Array.from(new Set((data || []).map((r) => r.academic_year))).sort().reverse();
+}
 
 export async function fetchGuardianWards(guardianId) {
   const { data: links, error } = await supabase.from("guardian_students").select("student_id").eq("guardian_id", guardianId);
